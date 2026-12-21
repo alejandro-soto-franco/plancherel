@@ -43,6 +43,13 @@ fn vulkan_forward_cuda_inverse_roundtrip() {
         }
     };
 
+    for len in [0, usize::MAX] {
+        assert!(matches!(
+            SharedFftBuffer::new(&vk_dev, &cu_dev, len),
+            Err(gpufft::shared::SharedMemoryError::InvalidSize)
+        ));
+    }
+
     let buf = match SharedFftBuffer::new(&vk_dev, &cu_dev, N) {
         Ok(b) => b,
         Err(e) => {
@@ -54,13 +61,11 @@ fn vulkan_forward_cuda_inverse_roundtrip() {
         }
     };
 
-    // Deterministic input.
     let host_in: Vec<Complex32> = (0..N)
         .map(|i| Complex32::new(i as f32, (i as f32) * 0.5))
         .collect();
     buf.upload(&host_in).expect("upload");
 
-    // Plans (both unnormalised -- see test docstring).
     let mut vk_plan = vk_dev
         .plan_c2c::<Complex32>(&PlanDesc {
             shape: Shape::D1(N as u32),
@@ -76,7 +81,6 @@ fn vulkan_forward_cuda_inverse_roundtrip() {
         })
         .expect("CUDA plan_c2c");
 
-    // Forward on Vulkan, inverse on CUDA -- both against the shared buffer.
     vk_plan
         .execute_shared(&buf, Direction::Forward)
         .expect("Vulkan execute_shared forward");
@@ -84,6 +88,11 @@ fn vulkan_forward_cuda_inverse_roundtrip() {
         .execute_shared(&buf, Direction::Inverse)
         .expect("CUDA execute_shared inverse");
 
+    // The allocation alone must keep both devices alive for download and teardown.
+    drop(vk_plan);
+    drop(cu_plan);
+    drop(vk_dev);
+    drop(cu_dev);
     let result = buf.download().expect("download");
 
     // Both backends are unnormalised; inverse(forward(x)) = N * x.

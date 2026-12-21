@@ -5,14 +5,8 @@
 //! the scalar type: `Complex32` + `f32` use CUFFT_C2C / CUFFT_R2C /
 //! CUFFT_C2R; `Complex64` + `f64` use CUFFT_Z2Z / CUFFT_D2Z / CUFFT_Z2D.
 //!
-//! Limitations in this release:
-//!
-//! - `PlanDesc::normalize = true` is rejected with
-//!   [`CudaError::UnsupportedNormalize`]. cuFFT does not normalise
-//!   inverses natively; callers should scale in host code or select the
-//!   Vulkan backend (which delegates normalisation to VkFFT). This will
-//!   be wired in a follow-up via a scale kernel.
-//! - Batched 2D / 3D plans are not yet exposed (v0.2.0 scope).
+//! CUDA rejects normalised plans. Scale inverse output on the host by
+//! the reciprocal of the transform length. Only 1D plans support batching.
 
 use crate::backend::Backend;
 use crate::scalar::{Complex, Real, Scalar};

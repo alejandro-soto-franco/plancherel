@@ -1,11 +1,4 @@
-//! Python bindings for `gpufft`: one cross-vendor FFT API over cuFFT and VkFFT.
-//!
-//! The Python surface mirrors `ferrum_gpu` so the two packages are swappable:
-//! `gpufft.fft.fft_1d_c2c_pow2(arr, log_n, direction, normalize, device, backend)`.
-//! Unlike `ferrum_gpu`, the same call runs on NVIDIA (cuFFT) or on any Vulkan
-//! device (VkFFT: AMD, Intel, Apple, NVIDIA) by passing `backend=` or a
-//! backend-specific `Device`, and accepts arbitrary (non-power-of-two) sizes
-//! via `fft_1d_c2c`.
+//! One-dimensional complex FFTs on NumPy arrays using cuFFT or VkFFT.
 
 #![warn(missing_docs)]
 
@@ -98,9 +91,13 @@ impl PyVulkanDevice {
     #[new]
     #[pyo3(signature = (ordinal = 0))]
     fn new(ordinal: i32) -> PyResult<Self> {
-        let _ = ordinal; // Vulkan device selection is a follow-up; uses the default adapter.
-        let dev = VulkanBackend::new_device(VulkanDeviceOptions::default())
-            .map_err(|e| PyValueError::new_err(format!("vulkan device: {e}")))?;
+        let index = usize::try_from(ordinal)
+            .map_err(|_| PyValueError::new_err("Vulkan device ordinal must be nonnegative"))?;
+        let dev = VulkanBackend::new_device(VulkanDeviceOptions {
+            preferred_device_index: Some(index),
+            ..Default::default()
+        })
+        .map_err(|e| PyValueError::new_err(format!("vulkan device: {e}")))?;
         Ok(Self {
             inner: Arc::new(dev),
         })
@@ -196,10 +193,8 @@ fn c2c_1d(
     .map_err(|e| PyValueError::new_err(format!("gpufft fft error: {e}")))
 }
 
-/// FFT of a 1D `complex64` array of length `N = 1 << log_n` (batched).
-///
-/// Drop-in for `ferrum_gpu.fft.fft_1d_c2c_pow2`, plus `backend=` ("cuda" or
-/// "vulkan") and an optional persistent `device`.
+/// Transform contiguous complex64 vectors of length `2**log_n`.
+/// The array length determines how many vectors to transform.
 #[pyfunction]
 #[pyo3(signature = (arr, log_n, direction = "forward", normalize = false, device = None, backend = "cuda"))]
 fn fft_1d_c2c_pow2<'py>(
@@ -224,15 +219,15 @@ fn fft_1d_c2c_pow2<'py>(
             "arr len {total} must be a positive multiple of N = {n}"
         )));
     }
-    let batch = (total / n as usize) as u32;
+    let batch = u32::try_from(total / n as usize)
+        .map_err(|_| PyValueError::new_err("batch exceeds u32"))?;
     let dir = parse_direction(direction)?;
     let handle = resolve_device(device, backend)?;
     let out = c2c_1d(py, data, n, batch, dir, normalize, handle)?;
     Ok(out.into_pyarray(py))
 }
 
-/// FFT of a 1D `complex64` array of arbitrary length `n` (batched). gpufft's
-/// edge over `ferrum_gpu`: non-power-of-two sizes via cuFFT / VkFFT.
+/// Transform a batch of contiguous complex64 vectors of length `n`.
 #[pyfunction]
 #[pyo3(signature = (arr, n, batch = 1, direction = "forward", normalize = false, device = None, backend = "cuda"))]
 #[allow(clippy::too_many_arguments)]
@@ -250,7 +245,9 @@ fn fft_1d_c2c<'py>(
         return Err(PyValueError::new_err("n and batch must be positive"));
     }
     let data = arr.as_slice()?;
-    let expected = (n as usize) * (batch as usize);
+    let expected = (n as usize)
+        .checked_mul(batch as usize)
+        .ok_or_else(|| PyValueError::new_err("array length overflow"))?;
     if data.len() != expected {
         return Err(PyValueError::new_err(format!(
             "arr len {} != n*batch = {expected}",

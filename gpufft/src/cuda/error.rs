@@ -8,6 +8,14 @@ use thiserror::Error;
 /// Errors returned by the CUDA backend.
 #[derive(Debug, Error)]
 pub enum CudaError {
+    /// The buffer size is zero or exceeds the host address range.
+    #[error("{0}")]
+    InvalidSize(&'static str),
+
+    /// A buffer belongs to a different device.
+    #[error("buffer and plan belong to different devices")]
+    DeviceMismatch,
+
     /// The system reports no CUDA-capable devices.
     #[error("no CUDA-capable device found")]
     NoDevice,
@@ -54,12 +62,8 @@ pub enum CudaError {
     #[error("invalid plan: {0}")]
     InvalidPlan(&'static str),
 
-    /// `PlanDesc::normalize = true` was requested but CUDA backend does
-    /// not yet implement on-device scaling.
-    #[error(
-        "PlanDesc::normalize = true is not yet implemented in the CUDA \
-         backend. Scale on the host after C2R, or use the Vulkan backend."
-    )]
+    /// CUDA plans leave inverse transforms unscaled.
+    #[error("CUDA requires normalize = false. Scale the inverse output on the host.")]
     UnsupportedNormalize,
 }
 

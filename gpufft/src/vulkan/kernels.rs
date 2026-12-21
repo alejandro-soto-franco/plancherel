@@ -253,6 +253,7 @@ impl Drop for StrideCopyKernel {
     fn drop(&mut self) {
         // SAFETY: all objects created by us and not yet destroyed.
         unsafe {
+            let _queue = self.ctx.lock_queue();
             self.ctx.device.device_wait_idle().ok();
             self.ctx
                 .device

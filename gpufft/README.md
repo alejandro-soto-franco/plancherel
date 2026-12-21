@@ -6,25 +6,21 @@ GPU FFT for Rust on Vulkan through VkFFT and on CUDA through cuFFT.
 [![docs.rs](https://img.shields.io/docsrs/gpufft)](https://docs.rs/gpufft)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://github.com/alejandro-soto-franco/gpufft/blob/main/LICENSE-APACHE)
 
-## Scope
+## Transform support
 
-The Rust ecosystem has CPU FFT libraries (`rustfft`, `ndrustfft`) and GPU compute frameworks (`wgpu`, `cubecl`, `cudarc`), and no cross-vendor GPU FFT. gpufft offers one trait surface that runs on NVIDIA, AMD and Intel GPUs.
-
-- The Vulkan backend wraps [VkFFT](https://github.com/DTolm/VkFFT) through a thin FFI shim (`gpufft-vulkan-sys`) on `ash` and needs no `wgpu`.
-- The CUDA backend wraps [cuFFT](https://docs.nvidia.com/cuda/cufft/) through bindgen on the system CUDA Toolkit (`gpufft-cuda-sys`).
-- Cargo features select the backends. Buffers and plans are typed by backend and scalar. A Vulkan buffer with a CUDA plan, or an `f32` plan with a `Complex64` buffer, fails to compile.
-- Each transform kind has one plan method: `plan_c2c`, `plan_r2c` and `plan_c2r`. They cover `f32` (`Complex32`, `f32`) and `f64` (`Complex64`, `f64`) in 1D, 2D and 3D.
+Vulkan and CUDA support in-place complex transforms and out-of-place real transforms in one, two and three dimensions. Use `f32` with `Complex32` or `f64` with `Complex64`. Plans and buffers must share a device. Only one-dimensional transforms support batching.
 
 ## Installation
 
+Choose one backend configuration. Vulkan is the default.
+
 ```toml
 [dependencies]
-gpufft = { version = "0.1", features = ["vulkan"] }
-# or
-gpufft = { version = "0.1", features = ["cuda"] }
-# or both
-gpufft = { version = "0.1", features = ["vulkan", "cuda"] }
+gpufft = "1"
+num-complex = "0.4"
 ```
+
+For CUDA alone, replace the gpufft entry with `gpufft = { version = "1", default-features = false, features = ["cuda"] }`. Keep the default features for a build with both backends.
 
 ### System prerequisites
 
@@ -53,7 +49,9 @@ use num_complex::Complex32;
 
 let device = VulkanBackend::new_device(Default::default())?;
 let mut buffer = device.alloc::<Complex32>(1024)?;
-buffer.write(&host_data)?;
+let mut samples = vec![Complex32::default(); 1024];
+samples[0] = Complex32::new(1.0, 0.0);
+buffer.write(&samples)?;
 
 let mut plan = device.plan_c2c::<Complex32>(&PlanDesc {
     shape: Shape::D1(1024),
@@ -106,7 +104,7 @@ On Linux with both the `vulkan` and `cuda` features, the `shared` feature enable
 
 ```toml
 [dependencies]
-gpufft = { version = "0.1", features = ["shared"] }
+gpufft = { version = "1", features = ["shared"] }
 ```
 
 ```rust
@@ -114,7 +112,7 @@ use gpufft::{
     cuda::CudaBackend,
     shared::SharedFftBuffer,
     vulkan::VulkanBackend,
-    Backend, Direction, PlanDesc, Shape,
+    Device, Direction, PlanDesc, Shape,
 };
 
 let vk_dev = VulkanBackend::new_device(Default::default())?;
@@ -128,6 +126,9 @@ let mut cu_plan = cu_dev.plan_c2c::<num_complex::Complex32>(&PlanDesc {
     shape: Shape::D1(1024), batch: 1, normalize: false,
 })?;
 
+let mut samples = vec![num_complex::Complex32::default(); 1024];
+samples[0] = num_complex::Complex32::new(1.0, 0.0);
+buf.upload(&samples)?;
 vk_plan.execute_shared(&buf, Direction::Forward)?;
 cu_plan.execute_shared(&buf, Direction::Inverse)?;
 ```
@@ -135,9 +136,9 @@ cu_plan.execute_shared(&buf, Direction::Inverse)?;
 Constraints:
 
 - Linux only, since the interop uses file-descriptor external memory. Win32 and D3D handle types are unsupported.
-- Both backends run on the same physical GPU. Version 0.1 checks no device UUID. A cross-GPU import fails in the driver or yields an unshared mapping.
-- Only C2C has `execute_shared` in version 0.1.
-- The CUDA path applies no normalisation and rejects `PlanDesc::normalize = true`. A forward and inverse pair through CUDA divides by N on the host, or runs the inverse on Vulkan.
+- Select the same physical GPU for both devices. The library does not compare device UUIDs.
+- Only `Complex32` C2C plans accept `SharedFftBuffer`.
+- The CUDA path applies no normalisation and rejects `PlanDesc::normalize = true`. After an inverse transform on CUDA, divide each sample by the transform length on the host.
 
 ## Out of scope
 
@@ -148,7 +149,7 @@ Constraints:
 
 | Crate | Purpose |
 |---|---|
-| `gpufft` | public API, trait surface, backend modules |
+| `gpufft` | plans, buffers and device drivers |
 | `gpufft-vulkan-sys` | FFI bindings to vendored VkFFT |
 | `gpufft-cuda-sys` | FFI bindings to cuFFT on the system CUDA Toolkit |
 

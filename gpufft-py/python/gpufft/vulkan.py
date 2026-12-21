@@ -1,8 +1,4 @@
-"""gpufft.vulkan submodule: the VkFFT-backed persistent ``Device`` handle.
-
-PyO3 submodules are not importable as on-disk packages, so this wrapper pulls
-the native ``Device`` class via attribute access on the ``_native`` cdylib.
-"""
+"""Select a persistent Vulkan device by its physical device index."""
 
 from gpufft._native import vulkan as _vulkan_native
 

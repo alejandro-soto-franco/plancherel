@@ -6,7 +6,7 @@
 //! device pointer. No Vulkan staging buffer is needed.
 //!
 //! Pair this with `VulkanC2cPlan::execute_shared` and
-//! `CudaC2cPlan::execute_shared` (Tasks 6 + 7) to run forward and inverse
+//! `CudaC2cPlan::execute_shared` to run forward and inverse
 //! transforms on the exact same physical allocation, on either backend,
 //! without copies.
 
@@ -29,7 +29,19 @@ use super::SharedMemoryError;
 /// The Vulkan side exposes a `VkBuffer` with `STORAGE_BUFFER | TRANSFER_SRC |
 /// TRANSFER_DST` usage, ready for VkFFT. The CUDA side exposes a
 /// `*mut c_void` device pointer, ready for cuFFT.
+///
+/// A double-precision plan requires twice the storage per element.
+///
+/// ```compile_fail,E0599
+/// use gpufft::{cuda::CudaC2cPlan, shared::SharedFftBuffer, Direction};
+/// fn wrong_precision(plan: &mut CudaC2cPlan<num_complex::Complex64>, buf: &SharedFftBuffer) {
+///     plan.execute_shared(buf, Direction::Forward).unwrap();
+/// }
+/// ```
 pub struct SharedFftBuffer {
+    // ash handles alone do not keep the logical device alive.
+    pub(crate) vk_device: crate::vulkan::VulkanDevice,
+    pub(crate) cuda_device: crate::cuda::CudaDevice,
     /// The Vulkan buffer handle backed by `vk_memory`.
     vk_buffer: vk::Buffer,
     /// The exportable Vulkan device memory.
@@ -49,29 +61,24 @@ pub struct SharedFftBuffer {
 // to the respective driver APIs. Ownership is with `SharedFftBuffer`; drivers
 // are thread-safe for handle destruction.
 unsafe impl Send for SharedFftBuffer {}
-unsafe impl Sync for SharedFftBuffer {}
 
 impl SharedFftBuffer {
     /// Allocate `len_complex` Complex32 elements as `DEVICE_LOCAL` Vulkan
     /// memory, export it as an `OPAQUE_FD` handle, and import it into the
     /// CUDA context so both backends share the same physical bytes.
+    ///
+    /// Both devices must refer to the same physical GPU.
     pub fn new(
         vk_dev: &crate::vulkan::VulkanDevice,
         cuda_dev: &crate::cuda::CudaDevice,
         len_complex: usize,
     ) -> Result<Self, SharedMemoryError> {
-        // TODO(t-followup): a same-GPU check by UUID (as in
-        // cartan-gpu's check_same_gpu). UUID accessors do not exist yet, so
-        // the caller must ensure the same GPU, as cartan-gpu's own
-        // doc warning "The minimal demo path here doesn't check the
-        // adapter↔device UUID; production use should.").
-
+        let size_bytes = crate::plan::buffer_bytes::<Complex32>(len_complex)
+            .map_err(|_| SharedMemoryError::InvalidSize)?;
         // Bind CUDA to the correct device before any runtime-API call.
         cuda_dev
             .make_current()
             .map_err(|e| SharedMemoryError::Cuda(format!("{e:?}")))?;
-
-        let size_bytes = (len_complex * core::mem::size_of::<Complex32>()) as u64;
 
         // 1. Raw ash::Device + ash::Instance from VulkanDevice.
         let handles = vk_dev.raw_handles();
@@ -99,6 +106,12 @@ impl SharedFftBuffer {
                     SharedMemoryError::Vulkan(format!("create_buffer (shared-fft): {e:?}"))
                 })?
             }
+        };
+
+        let mut pending = super::PendingExport {
+            device: &ash_device,
+            buffer: vk_buffer,
+            memory: None,
         };
 
         // 3. Memory requirements + DEVICE_LOCAL memory type index.
@@ -138,7 +151,7 @@ impl SharedFftBuffer {
             }
         };
 
-        // Bind buffer to memory.
+        pending.memory = Some(vk_memory);
         // SAFETY: vk_buffer and vk_memory are both valid and unbound.
         unsafe {
             ash_device
@@ -187,11 +200,6 @@ impl SharedFftBuffer {
                 // OwnedFd so it is closed when we return the error.
                 // SAFETY: raw_fd is a valid open file descriptor that we own.
                 let _guard = unsafe { OwnedFd::from_raw_fd(raw_fd) };
-                // Best-effort Vulkan cleanup before returning.
-                unsafe {
-                    ash_device.destroy_buffer(vk_buffer, None);
-                    ash_device.free_memory(vk_memory, None);
-                }
                 return Err(SharedMemoryError::Cuda(format!(
                     "cudaImportExternalMemory: {rc:?}"
                 )));
@@ -214,18 +222,23 @@ impl SharedFftBuffer {
             };
             if rc != sys::cudaError_cudaSuccess {
                 // Best-effort cleanup before returning the error.
+                // SAFETY: import succeeded and mapping failed, leaving no mapped pointer.
                 unsafe { sys::cudaDestroyExternalMemory(ext_mem_handle) };
-                unsafe {
-                    ash_device.destroy_buffer(vk_buffer, None);
-                    ash_device.free_memory(vk_memory, None);
-                }
                 return Err(SharedMemoryError::Cuda(format!(
                     "cudaExternalMemoryGetMappedBuffer: {rc:?}"
                 )));
             }
         }
 
+        // The completed allocation now owns both Vulkan handles.
+        std::mem::forget(pending);
         Ok(Self {
+            vk_device: crate::vulkan::VulkanDevice {
+                ctx: vk_dev.ctx.clone(),
+            },
+            cuda_device: crate::cuda::CudaDevice {
+                ctx: cuda_dev.ctx.clone(),
+            },
             vk_buffer,
             vk_memory,
             ash_device,
@@ -272,6 +285,9 @@ impl SharedFftBuffer {
     ///
     /// Panics if `host.len() != self.len()`.
     pub fn upload(&self, host: &[Complex32]) -> Result<(), SharedMemoryError> {
+        self.cuda_device
+            .make_current()
+            .map_err(|e| SharedMemoryError::Cuda(e.to_string()))?;
         assert_eq!(
             host.len(),
             self.len_complex,
@@ -307,6 +323,9 @@ impl SharedFftBuffer {
     /// Synchronous: returns only after the copy is complete on the implicit
     /// per-thread CUDA stream 0.
     pub fn download(&self) -> Result<Vec<Complex32>, SharedMemoryError> {
+        self.cuda_device
+            .make_current()
+            .map_err(|e| SharedMemoryError::Cuda(e.to_string()))?;
         let mut out = vec![Complex32::new(0.0, 0.0); self.len_complex];
         let size = (self.len_complex * core::mem::size_of::<Complex32>()) as usize;
         // SAFETY: out.as_mut_ptr() is a valid host pointer for `size` bytes;
@@ -332,6 +351,7 @@ impl SharedFftBuffer {
 
 impl Drop for SharedFftBuffer {
     fn drop(&mut self) {
+        let _ = self.cuda_device.make_current();
         // Tear down in reverse construction order:
         //   1. CUDA mapped buffer pointer (cudaFree)
         //   2. CUDA external-memory handle (cudaDestroyExternalMemory)

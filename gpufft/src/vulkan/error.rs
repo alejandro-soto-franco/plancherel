@@ -5,6 +5,14 @@ use thiserror::Error;
 /// Errors returned by the Vulkan backend.
 #[derive(Debug, Error)]
 pub enum VulkanError {
+    /// The buffer size is zero or exceeds the host address range.
+    #[error("{0}")]
+    InvalidSize(&'static str),
+
+    /// A buffer belongs to a different device.
+    #[error("buffer and plan belong to different devices")]
+    DeviceMismatch,
+
     /// Failed to load the Vulkan loader (no `libvulkan.so` on the system).
     #[error("failed to load Vulkan loader: {0}")]
     LoaderLoad(#[source] ash::LoadingError),

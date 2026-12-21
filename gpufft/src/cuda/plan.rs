@@ -14,7 +14,7 @@ use gpufft_cuda_sys as sys;
 
 use super::buffer::CudaBuffer;
 use super::device::CudaContext;
-use super::error::{CudaError, check_cufft};
+use super::error::{CudaError, check_cuda, check_cufft};
 use crate::backend::{C2cPlanOps, C2rPlanOps, R2cPlanOps};
 use crate::plan::{Direction, PlanDesc, Shape};
 use crate::scalar::{Complex, Precision, Real};
@@ -55,6 +55,9 @@ impl<T: Complex> C2cPlanOps<super::CudaBackend, T> for CudaC2cPlan<T> {
         buffer: &mut CudaBuffer<T>,
         direction: Direction,
     ) -> Result<(), CudaError> {
+        if self.ctx.device_ordinal != buffer.ctx.device_ordinal {
+            return Err(CudaError::DeviceMismatch);
+        }
         if buffer.len != self.element_count {
             return Err(CudaError::LengthMismatch {
                 expected: self.element_count,
@@ -90,10 +93,7 @@ impl<T: Complex> C2cPlanOps<super::CudaBackend, T> for CudaC2cPlan<T> {
                 ),
             };
             check_cufft("cufftExec (C2C/Z2Z)", code)?;
-            check_cufft(
-                "cudaDeviceSynchronize",
-                map_cuda_to_cufft(sys::cudaDeviceSynchronize()),
-            )?;
+            check_cuda("cudaDeviceSynchronize", sys::cudaDeviceSynchronize())?;
         }
         Ok(())
     }
@@ -110,22 +110,17 @@ impl<T: Complex> Drop for CudaC2cPlan<T> {
 }
 
 #[cfg(all(feature = "vulkan", target_os = "linux"))]
-impl<T: Complex> CudaC2cPlan<T> {
-    /// Execute the plan against a [`crate::shared::SharedFftBuffer`].
-    /// The CUDA-side mapped pointer is bound directly to cuFFT, allowing the
-    /// same physical allocation that VkFFT just wrote to be transformed
-    /// in-place by cuFFT (or vice versa).
-    ///
-    /// Requires the `shared` feature + Linux. Normalisation is NOT applied
-    /// (gpufft's CUDA backend rejects `PlanDesc::normalize = true` at plan
-    /// build time, so the plan never has that flag); callers running a
-    /// forward-then-inverse pair through CUDA must divide by N on the host
-    /// or use the Vulkan backend for the inverse half.
+impl CudaC2cPlan<num_complex::Complex32> {
+    /// Transform a shared single-precision buffer in place on Linux.
+    /// Divide inverse results by the transform length to recover the input.
     pub fn execute_shared(
         &mut self,
         buf: &crate::shared::SharedFftBuffer,
         direction: Direction,
     ) -> Result<(), CudaError> {
+        if self.ctx.device_ordinal != buf.cuda_device.ordinal() {
+            return Err(CudaError::DeviceMismatch);
+        }
         if buf.len() != self.element_count {
             return Err(CudaError::LengthMismatch {
                 expected: self.element_count,
@@ -145,25 +140,14 @@ impl<T: Complex> CudaC2cPlan<T> {
         // cudaImportExternalMemory). In-place: same ptr for input + output.
         unsafe {
             let ptr = buf.cuda_device_ptr();
-            let code = match T::PRECISION {
-                Precision::F32 => sys::cufftExecC2C(
-                    self.plan,
-                    ptr.cast::<sys::cufftComplex>(),
-                    ptr.cast::<sys::cufftComplex>(),
-                    sign,
-                ),
-                Precision::F64 => sys::cufftExecZ2Z(
-                    self.plan,
-                    ptr.cast::<sys::cufftDoubleComplex>(),
-                    ptr.cast::<sys::cufftDoubleComplex>(),
-                    sign,
-                ),
-            };
+            let code = sys::cufftExecC2C(
+                self.plan,
+                ptr.cast::<sys::cufftComplex>(),
+                ptr.cast::<sys::cufftComplex>(),
+                sign,
+            );
             check_cufft("cufftExec (C2C/Z2Z) [shared]", code)?;
-            check_cufft(
-                "cudaDeviceSynchronize",
-                map_cuda_to_cufft(sys::cudaDeviceSynchronize()),
-            )?;
+            check_cuda("cudaDeviceSynchronize", sys::cudaDeviceSynchronize())?;
         }
         Ok(())
     }
@@ -210,6 +194,11 @@ impl<F: Real> R2cPlanOps<super::CudaBackend, F> for CudaR2cPlan<F> {
         input: &CudaBuffer<F>,
         output: &mut CudaBuffer<F::Complex>,
     ) -> Result<(), CudaError> {
+        if self.ctx.device_ordinal != input.ctx.device_ordinal
+            || self.ctx.device_ordinal != output.ctx.device_ordinal
+        {
+            return Err(CudaError::DeviceMismatch);
+        }
         if input.len != self.real_element_count {
             return Err(CudaError::LengthMismatch {
                 expected: self.real_element_count,
@@ -239,10 +228,7 @@ impl<F: Real> R2cPlanOps<super::CudaBackend, F> for CudaR2cPlan<F> {
                 ),
             };
             check_cufft("cufftExec (R2C/D2Z)", code)?;
-            check_cufft(
-                "cudaDeviceSynchronize",
-                map_cuda_to_cufft(sys::cudaDeviceSynchronize()),
-            )?;
+            check_cuda("cudaDeviceSynchronize", sys::cudaDeviceSynchronize())?;
         }
         Ok(())
     }
@@ -299,6 +285,11 @@ impl<F: Real> C2rPlanOps<super::CudaBackend, F> for CudaC2rPlan<F> {
         input: &CudaBuffer<F::Complex>,
         output: &mut CudaBuffer<F>,
     ) -> Result<(), CudaError> {
+        if self.ctx.device_ordinal != input.ctx.device_ordinal
+            || self.ctx.device_ordinal != output.ctx.device_ordinal
+        {
+            return Err(CudaError::DeviceMismatch);
+        }
         if input.len != self.complex_element_count {
             return Err(CudaError::LengthMismatch {
                 expected: self.complex_element_count,
@@ -328,10 +319,7 @@ impl<F: Real> C2rPlanOps<super::CudaBackend, F> for CudaC2rPlan<F> {
                 ),
             };
             check_cufft("cufftExec (C2R/Z2D)", code)?;
-            check_cufft(
-                "cudaDeviceSynchronize",
-                map_cuda_to_cufft(sys::cudaDeviceSynchronize()),
-            )?;
+            check_cuda("cudaDeviceSynchronize", sys::cudaDeviceSynchronize())?;
         }
         Ok(())
     }
@@ -353,15 +341,7 @@ fn validate_desc(desc: &PlanDesc) -> Result<(), CudaError> {
     if desc.normalize {
         return Err(CudaError::UnsupportedNormalize);
     }
-    if desc.batch == 0 {
-        return Err(CudaError::InvalidPlan("batch must be at least 1"));
-    }
-    if desc.batch > 1 && desc.shape.rank() > 1 {
-        return Err(CudaError::InvalidPlan(
-            "batch > 1 is supported only for 1D shapes in v0.2",
-        ));
-    }
-    Ok(())
+    desc.validate().map_err(CudaError::InvalidPlan)
 }
 
 fn cufft_plan_for_shape(
@@ -383,14 +363,4 @@ fn cufft_plan_for_shape(
     };
     check_cufft("cufftPlan*", code)?;
     Ok(plan)
-}
-
-/// Map a CUDA Runtime error to a `cufftResult` bucket so the generic
-/// `check_cufft` wrapper can consume both call-sites uniformly.
-fn map_cuda_to_cufft(code: sys::cudaError_t) -> sys::cufftResult {
-    if code == sys::cudaError_cudaSuccess {
-        sys::cufftResult_t_CUFFT_SUCCESS
-    } else {
-        sys::cufftResult_t_CUFFT_EXEC_FAILED
-    }
 }

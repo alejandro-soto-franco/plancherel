@@ -58,6 +58,8 @@ pub(crate) struct VulkanContext {
     pub(crate) instance: ash::Instance,
     pub(crate) physical_device: vk::PhysicalDevice,
     pub(crate) device: ash::Device,
+    // Vulkan requires external synchronisation of the queue, transfer pool and fence.
+    queue_lock: std::sync::Mutex<()>,
     pub(crate) queue: vk::Queue,
     pub(crate) queue_family_index: u32,
     pub(crate) memory_properties: vk::PhysicalDeviceMemoryProperties,
@@ -70,6 +72,12 @@ pub(crate) struct VulkanContext {
 }
 
 impl VulkanContext {
+    pub(crate) fn lock_queue(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.queue_lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     pub(crate) fn find_memory_type(
         &self,
         type_filter: u32,
@@ -104,7 +112,12 @@ impl VulkanContext {
 
         // SAFETY: buffer was just created by us.
         let mem_req = unsafe { self.device.get_buffer_memory_requirements(buffer) };
-        let mem_type = self.find_memory_type(mem_req.memory_type_bits, properties)?;
+        let mem_type = self
+            .find_memory_type(mem_req.memory_type_bits, properties)
+            .inspect_err(|_| {
+                // SAFETY: no memory is bound and no commands refer to this buffer.
+                unsafe { self.device.destroy_buffer(buffer, None) };
+            })?;
 
         // SAFETY: same.
         let memory = unsafe {
@@ -292,6 +305,7 @@ impl VulkanDevice {
             physical_device,
             device,
             queue,
+            queue_lock: std::sync::Mutex::new(()),
             queue_family_index,
             memory_properties,
             max_storage_buffer_range: limits.max_storage_buffer_range,
@@ -351,6 +365,7 @@ impl Device<super::VulkanBackend> for VulkanDevice {
     }
 
     fn synchronize(&self) -> Result<(), VulkanError> {
+        let _queue = self.ctx.lock_queue();
         // SAFETY: device is valid.
         unsafe {
             self.ctx

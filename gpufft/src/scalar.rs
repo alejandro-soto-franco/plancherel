@@ -38,14 +38,23 @@ pub trait Scalar: Pod + Send + Sync + 'static {
     const PRECISION: Precision;
 }
 
+// The native FFT libraries assume these four layouts when casting device pointers.
+mod sealed {
+    pub trait Native {}
+    impl Native for f32 {}
+    impl Native for f64 {}
+    impl Native for num_complex::Complex32 {}
+    impl Native for num_complex::Complex64 {}
+}
+
 /// A real scalar paired with its natural complex partner.
-pub trait Real: Scalar {
+pub trait Real: Scalar + sealed::Native {
     /// The complex type produced by R2C on this real scalar.
     type Complex: Complex<Real = Self>;
 }
 
 /// A complex scalar paired with its natural real partner.
-pub trait Complex: Scalar {
+pub trait Complex: Scalar + sealed::Native {
     /// The real type consumed by R2C to produce this complex scalar.
     type Real: Real<Complex = Self>;
 }

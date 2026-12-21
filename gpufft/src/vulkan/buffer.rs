@@ -25,7 +25,7 @@ pub struct VulkanBuffer<T: Scalar> {
 
 impl<T: Scalar> VulkanBuffer<T> {
     pub(crate) fn new(ctx: Arc<VulkanContext>, len: usize) -> Result<Self, VulkanError> {
-        let size_bytes = (len * core::mem::size_of::<T>()) as u64;
+        let size_bytes = crate::plan::buffer_bytes::<T>(len).map_err(VulkanError::InvalidSize)?;
         let usage = vk::BufferUsageFlags::STORAGE_BUFFER
             | vk::BufferUsageFlags::TRANSFER_SRC
             | vk::BufferUsageFlags::TRANSFER_DST;
@@ -187,6 +187,7 @@ fn copy_buffer_to_buffer(
     dst: vk::Buffer,
     size_bytes: u64,
 ) -> Result<(), VulkanError> {
+    let _queue = ctx.lock_queue();
     // SAFETY: all Vulkan operations below are sequenced correctly: allocate
     // cmd buf, record begin/copy/end, submit with fence, wait, free.
     unsafe {

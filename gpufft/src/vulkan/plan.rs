@@ -6,24 +6,9 @@
 //! re-records on every call. The copy-in, VkFFT and copy-out work goes into
 //! one command buffer with one submit and one fence wait per call.
 //!
-//! Additional per-transform notes:
-//!
-//! - **C2C**: truly zero-copy. `VkFFTLaunchParams.buffer` is overridden to
-//!   point at the user's buffer; the plan's small scratch buffer only
-//!   exists to satisfy VkFFT's init-time handle binding.
-//! - **R2C / C2R**: in-place padded layout on a single internal buffer
-//!   sized to hold either `n_outer * 2 * (innermost/2 + 1)` reals or the
-//!   tight complex half-spectrum (same total bytes). The copy-in for R2C
-//!   pads each innermost row from `innermost` reals to
-//!   `2 * (innermost/2 + 1)` reals via a multi-region `vkCmdCopyBuffer`
-//!   recorded into the same command buffer as VkFFTAppend; no extra
-//!   submission. C2R is the symmetric reverse.
-//!
-//!   Zero-copy R2C/C2R via `isInputFormatted`+stride overrides was tried
-//!   first but produced incorrect results on multi-dimensional shapes.
-//!   Revisit in a follow-up once VkFFT's multi-dim formatted-input path
-//!   is understood; in the meantime padded-in-place is correct and still
-//!   faster than the previous 3-submission design.
+//! C2C binds the caller's buffer directly. R2C pads each row with a
+//! compute shader before the in-place transform. C2R strips that padding
+//! after the inverse. Both steps share a command buffer with VkFFT.
 //!
 //! # Dimension ordering convention
 //!
@@ -146,15 +131,7 @@ fn set_cfg_size(cfg: &mut sys::VkFFTConfiguration, shape: &Shape) {
 }
 
 fn validate_desc_common(desc: &PlanDesc) -> Result<(), VulkanError> {
-    if desc.batch == 0 {
-        return Err(VulkanError::InvalidPlan("batch must be at least 1"));
-    }
-    if desc.batch > 1 && desc.shape.rank() > 1 {
-        return Err(VulkanError::InvalidPlan(
-            "batch > 1 is supported only for 1D shapes",
-        ));
-    }
-    Ok(())
+    desc.validate().map_err(VulkanError::InvalidPlan)
 }
 
 fn allocate_device_local_buffer(
@@ -248,6 +225,7 @@ fn submit_and_wait(
     cmd: vk::CommandBuffer,
     fence: vk::Fence,
 ) -> Result<(), VulkanError> {
+    let _queue = ctx.lock_queue();
     // SAFETY: cmd was recorded and ended; we submit and wait within this block.
     unsafe {
         let cmd_bufs = [cmd];
@@ -418,6 +396,7 @@ impl<T: Complex> VulkanC2cPlan<T> {
                 cfg.normalize = 1;
             }
             bind_cfg_handles(&mut cfg, h);
+            let _queue = inner.ctx.lock_queue();
             sys::gpufft_vkfft_init(std::ptr::from_mut(&mut inner.app), cfg)
         };
 
@@ -478,6 +457,9 @@ impl<T: Complex> C2cPlanOps<super::VulkanBackend, T> for VulkanC2cPlan<T> {
         buffer: &mut VulkanBuffer<T>,
         direction: Direction,
     ) -> Result<(), VulkanError> {
+        if !Arc::ptr_eq(&self.inner.ctx, &buffer.ctx) {
+            return Err(VulkanError::DeviceMismatch);
+        }
         if buffer.len != self.inner.element_count {
             return Err(VulkanError::LengthMismatch {
                 expected: self.inner.element_count,
@@ -518,6 +500,7 @@ impl<T: Complex> Drop for VulkanC2cPlan<T> {
     fn drop(&mut self) {
         // SAFETY: app initialised, not yet destroyed.
         unsafe {
+            let _queue = self.inner.ctx.lock_queue();
             sys::gpufft_vkfft_delete(std::ptr::from_mut(&mut self.inner.app));
         }
         destroy_c2c_inner(&mut self.inner);
@@ -525,7 +508,7 @@ impl<T: Complex> Drop for VulkanC2cPlan<T> {
 }
 
 #[cfg(all(feature = "shared", target_os = "linux"))]
-impl<T: Complex> VulkanC2cPlan<T> {
+impl VulkanC2cPlan<num_complex::Complex32> {
     /// Execute the plan against a [`crate::shared::SharedFftBuffer`].
     /// The buffer is bound directly to VkFFT with no copy in or out, allowing
     /// the same allocation to be re-used by [`crate::cuda::CudaC2cPlan`]
@@ -541,6 +524,9 @@ impl<T: Complex> VulkanC2cPlan<T> {
     ) -> Result<(), VulkanError> {
         use ash::vk::Handle;
 
+        if !Arc::ptr_eq(&self.inner.ctx, &buf.vk_device.ctx) {
+            return Err(VulkanError::DeviceMismatch);
+        }
         if buf.len() != self.inner.element_count {
             return Err(VulkanError::LengthMismatch {
                 expected: self.inner.element_count,
@@ -584,6 +570,7 @@ fn destroy_c2c_inner(inner: &mut C2cInner) {
     // SAFETY: all handles are owned by us and not yet destroyed.
     unsafe {
         let ctx = &inner.ctx;
+        let _queue = ctx.lock_queue();
         ctx.device.device_wait_idle().ok();
         ctx.device
             .free_command_buffers(inner.command_pool, &[inner.command_buffer]);
@@ -731,6 +718,7 @@ impl RealPlanInner {
             }
             cfg.performR2C = 1;
             bind_cfg_handles(&mut cfg, h);
+            let _queue = inner.ctx.lock_queue();
             sys::gpufft_vkfft_init(std::ptr::from_mut(&mut inner.app), cfg)
         };
 
@@ -747,6 +735,7 @@ fn destroy_real_inner(inner: &mut RealPlanInner) {
     // SAFETY: all handles owned by us.
     unsafe {
         let ctx = &inner.ctx;
+        let _queue = ctx.lock_queue();
         ctx.device.device_wait_idle().ok();
         ctx.device
             .free_command_buffers(inner.command_pool, &[inner.command_buffer]);
@@ -813,6 +802,9 @@ impl<F: Real> R2cPlanOps<super::VulkanBackend, F> for VulkanR2cPlan<F> {
         input: &VulkanBuffer<F>,
         output: &mut VulkanBuffer<F::Complex>,
     ) -> Result<(), VulkanError> {
+        if !Arc::ptr_eq(&self.inner.ctx, &input.ctx) || !Arc::ptr_eq(&self.inner.ctx, &output.ctx) {
+            return Err(VulkanError::DeviceMismatch);
+        }
         if input.len != self.inner.real_element_count {
             return Err(VulkanError::LengthMismatch {
                 expected: self.inner.real_element_count,
@@ -875,6 +867,7 @@ impl<F: Real> Drop for VulkanR2cPlan<F> {
     fn drop(&mut self) {
         // SAFETY: app initialised, not yet destroyed.
         unsafe {
+            let _queue = self.inner.ctx.lock_queue();
             sys::gpufft_vkfft_delete(std::ptr::from_mut(&mut self.inner.app));
         }
         destroy_real_inner(&mut self.inner);
@@ -905,6 +898,9 @@ impl<F: Real> C2rPlanOps<super::VulkanBackend, F> for VulkanC2rPlan<F> {
         input: &VulkanBuffer<F::Complex>,
         output: &mut VulkanBuffer<F>,
     ) -> Result<(), VulkanError> {
+        if !Arc::ptr_eq(&self.inner.ctx, &input.ctx) || !Arc::ptr_eq(&self.inner.ctx, &output.ctx) {
+            return Err(VulkanError::DeviceMismatch);
+        }
         if input.len != self.inner.complex_element_count {
             return Err(VulkanError::LengthMismatch {
                 expected: self.inner.complex_element_count,
@@ -967,6 +963,7 @@ impl<F: Real> Drop for VulkanC2rPlan<F> {
     fn drop(&mut self) {
         // SAFETY: app initialised, not yet destroyed.
         unsafe {
+            let _queue = self.inner.ctx.lock_queue();
             sys::gpufft_vkfft_delete(std::ptr::from_mut(&mut self.inner.app));
         }
         destroy_real_inner(&mut self.inner);

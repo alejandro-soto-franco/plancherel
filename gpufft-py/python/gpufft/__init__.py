@@ -1,9 +1,4 @@
-"""gpufft: cross-vendor GPU FFT for Python (cuFFT + VkFFT).
-
-The same FFT call runs on NVIDIA via cuFFT (``backend="cuda"``) or on any
-Vulkan device via VkFFT (``backend="vulkan"``: AMD, Intel, Apple, NVIDIA).
-The ``fft`` surface mirrors ``ferrum_gpu`` so the two packages are swappable.
-"""
+"""One-dimensional complex FFTs on NumPy arrays through cuFFT and VkFFT."""
 
 from gpufft._native import available_backends, version
 from gpufft import cuda, fft, vulkan

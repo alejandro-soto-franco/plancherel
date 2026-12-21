@@ -19,6 +19,10 @@ use thiserror::Error;
 /// need to depend on both backend error types simultaneously.
 #[derive(Debug, Error)]
 pub enum SharedMemoryError {
+    /// The allocation is empty or exceeds the host address range.
+    #[error("invalid shared buffer size")]
+    InvalidSize,
+
     /// A Vulkan API call failed during shared-memory setup or teardown.
     #[error("shared-memory interop (Vulkan): {0}")]
     Vulkan(String),
@@ -26,4 +30,25 @@ pub enum SharedMemoryError {
     /// A CUDA Runtime API call failed during shared-memory setup or teardown.
     #[error("shared-memory interop (CUDA): {0}")]
     Cuda(String),
+}
+
+/// Own each Vulkan handle until CUDA has imported and mapped the allocation.
+/// Any early return must destroy the buffer before freeing its memory.
+struct PendingExport<'a> {
+    device: &'a ash::Device,
+    buffer: ash::vk::Buffer,
+    memory: Option<ash::vk::DeviceMemory>,
+}
+
+impl Drop for PendingExport<'_> {
+    fn drop(&mut self) {
+        // SAFETY: the constructor has exclusive ownership until it transfers
+        // the handles to the completed allocation. No commands use them yet.
+        unsafe {
+            self.device.destroy_buffer(self.buffer, None);
+            if let Some(memory) = self.memory {
+                self.device.free_memory(memory, None);
+            }
+        }
+    }
 }

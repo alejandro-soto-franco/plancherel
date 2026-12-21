@@ -1,21 +1,7 @@
-//! Zero-copy memory shared between the Vulkan and CUDA backends.
+//! Host-visible memory exported from Vulkan and imported into CUDA.
 //!
-//! Allocates exportable `VkDeviceMemory` via Vulkan with
-//! `VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT`, retrieves a file
-//! descriptor via `vkGetMemoryFdKHR`, and imports it into CUDA through
-//! the runtime API (`cudaImportExternalMemory`).
-//!
-//! On Linux with NVIDIA's proprietary driver, both APIs end up pointing
-//! at the same physical bytes, with no host roundtrip and no staging buffer.
-//!
-//! Same-physical-GPU is assumed: importing memory from a different GPU
-//! than CUDA is bound to will either fail outright or silently produce
-//! a non-shared mapping. The minimal demo path here doesn't check the
-//! adapter↔device UUID; production use should.
-//!
-//! This module provides a host-visible mirror that both backends can read
-//! and write. A full `SharedFftBuffer` that VkFftBackend and CuFftBackend
-//! can run FFTs against is not implemented.
+//! Select the same physical GPU for both devices. For device-local
+//! transforms, use [`super::SharedFftBuffer`].
 
 use std::ffi::c_void;
 use std::os::unix::io::{FromRawFd, OwnedFd};
@@ -31,6 +17,9 @@ use super::SharedMemoryError;
 /// On Linux with NVIDIA's proprietary driver, both APIs end up pointing
 /// at the same physical bytes, with no host roundtrip and no staging buffer.
 pub struct SharedMemory {
+    // ash handles alone do not keep the logical device alive.
+    pub(crate) _vk_device: crate::vulkan::VulkanDevice,
+    pub(crate) cuda_device: crate::cuda::CudaDevice,
     /// The Vulkan buffer handle backed by `vk_memory`.
     vk_buffer: vk::Buffer,
     /// The exportable Vulkan device memory.
@@ -52,23 +41,21 @@ pub struct SharedMemory {
 // to the respective driver APIs. Ownership is with `SharedMemory`; drivers are
 // thread-safe for handle destruction.
 unsafe impl Send for SharedMemory {}
-unsafe impl Sync for SharedMemory {}
 
 impl SharedMemory {
     /// Allocate `size_bytes` of host-visible, host-coherent memory on the
     /// Vulkan device, export it as an `OPAQUE_FD` handle, and import it into
     /// the CUDA context so both backends share the same physical bytes.
+    ///
+    /// Both devices must refer to the same physical GPU.
     pub fn new(
         vk_dev: &crate::vulkan::VulkanDevice,
         cuda_dev: &crate::cuda::CudaDevice,
         size_bytes: u64,
     ) -> Result<Self, SharedMemoryError> {
-        // TODO(t-followup): a same-GPU check by UUID (as in
-        // cartan-gpu's check_same_gpu). UUID accessors do not exist yet, so
-        // the caller must ensure the same GPU, as cartan-gpu's own
-        // doc warning "The minimal demo path here doesn't check the
-        // adapter↔device UUID; production use should.").
-
+        if size_bytes == 0 || size_bytes > isize::MAX as u64 {
+            return Err(SharedMemoryError::InvalidSize);
+        }
         // Bind CUDA to the correct device before any runtime-API call.
         cuda_dev
             .make_current()
@@ -99,6 +86,12 @@ impl SharedMemory {
                     .create_buffer(&buf_info, None)
                     .map_err(|e| SharedMemoryError::Vulkan(format!("create_buffer: {e:?}")))?
             }
+        };
+
+        let mut pending = super::PendingExport {
+            device: &ash_device,
+            buffer: vk_buffer,
+            memory: None,
         };
 
         // 3. Memory requirements + host-visible-coherent memory type index.
@@ -139,7 +132,7 @@ impl SharedMemory {
             }
         };
 
-        // Bind buffer to memory.
+        pending.memory = Some(vk_memory);
         // SAFETY: vk_buffer and vk_memory are both valid and unbound.
         unsafe {
             ash_device
@@ -208,16 +201,23 @@ impl SharedMemory {
             };
             if rc != sys::cudaError_cudaSuccess {
                 // Best-effort cleanup before returning the error.
+                // SAFETY: import succeeded and mapping failed, leaving no mapped pointer.
                 unsafe { sys::cudaDestroyExternalMemory(ext_mem_handle) };
-                unsafe { ash_device.destroy_buffer(vk_buffer, None) };
-                unsafe { ash_device.free_memory(vk_memory, None) };
                 return Err(SharedMemoryError::Cuda(format!(
                     "cudaExternalMemoryGetMappedBuffer: {rc:?}"
                 )));
             }
         }
 
+        // The completed allocation now owns both Vulkan handles.
+        std::mem::forget(pending);
         Ok(Self {
+            _vk_device: crate::vulkan::VulkanDevice {
+                ctx: vk_dev.ctx.clone(),
+            },
+            cuda_device: crate::cuda::CudaDevice {
+                ctx: cuda_dev.ctx.clone(),
+            },
             vk_buffer,
             vk_memory,
             ash_device,
@@ -281,6 +281,7 @@ impl SharedMemory {
 
 impl Drop for SharedMemory {
     fn drop(&mut self) {
+        let _ = self.cuda_device.make_current();
         // Tear down in reverse construction order:
         //   1. CUDA mapped buffer pointer (cudaFree)
         //   2. CUDA external-memory handle (cudaDestroyExternalMemory)

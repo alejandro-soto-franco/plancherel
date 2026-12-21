@@ -4,10 +4,8 @@
 //! is created. Validation layers can be enabled through
 //! [`DeviceOptions::enable_validation`].
 //!
-//! R2C and C2R are scaffolded with typed plan stubs but the implementations
-//! are not yet wired; callers get [`VulkanError::Unsupported`]. Use the
-//! CUDA backend for R2C / C2R until VkFFT's strided real-buffer layout is
-//! integrated.
+//! Real transforms use a compute shader to add or remove the row
+//! padding required by VkFFT. Callers pass tightly packed buffers.
 
 use crate::backend::Backend;
 use crate::scalar::{Complex, Real, Scalar};

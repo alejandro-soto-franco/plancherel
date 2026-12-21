@@ -2,6 +2,23 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.0] (unreleased)
+
+### Compatibility
+
+- Only `Complex32` plans can execute on a shared FFT buffer. A double-precision transform needs twice the storage.
+- The native transform traits accept only the four supported scalar layouts. Custom plain data types still work with ordinary buffers.
+- Shared allocations retain their devices and can move between threads. Use a mutex for concurrent access.
+- The Python Vulkan constructor now selects the requested adapter. An invalid ordinal raises `ValueError`.
+
+### Validation
+
+- `PlanDesc::validate` checks extents, batching and host size limits before either driver sees a plan. The descriptor API also builds without GPU features.
+- Plans reject buffers from a different device. Buffer allocation rejects empty and overflowing sizes.
+- CUDA synchronisation failures retain their runtime error codes.
+- Vulkan serialises host access to the queue and transfer resources on each device.
+- Failed shared buffer imports release the Vulkan buffer and its backing memory.
+
 ## [0.1.4] - 2026-10-25
 
 ### Fixed

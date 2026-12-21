@@ -1,8 +1,4 @@
-"""gpufft.cuda submodule: the cuFFT-backed persistent ``Device`` handle.
-
-PyO3 submodules are not importable as on-disk packages, so this wrapper pulls
-the native ``Device`` class via attribute access on the ``_native`` cdylib.
-"""
+"""Select a persistent CUDA device by its runtime ordinal."""
 
 from gpufft._native import cuda as _cuda_native
 

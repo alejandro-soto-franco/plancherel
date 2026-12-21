@@ -1,12 +1,11 @@
 //! Unified GPU-accelerated FFT for Rust.
 //!
-//! `gpufft` exposes a single trait surface that works the same across
-//! multiple GPU backends. Backends are selected at build time via Cargo
-//! features; at least one must be enabled.
+//! Cargo features select the GPU libraries. Disable the default features
+//! to use the descriptor types without a GPU toolkit.
 //!
 //! | Feature  | Backend module       | Underlying library |
 //! |----------|----------------------|--------------------|
-//! | `vulkan` | [`vulkan`]           | VkFFT (vendored)   |
+//! | `vulkan` | `vulkan`           | VkFFT (vendored)   |
 //! | `cuda`   | `cuda` (when enabled)| cuFFT (system)     |
 //!
 //! # Quick start
@@ -75,6 +74,7 @@ pub mod cuda;
 pub mod shared;
 
 pub use backend::{Backend, BufferOps, C2cPlanOps, C2rPlanOps, Device, R2cPlanOps};
+#[cfg(any(feature = "cuda", feature = "vulkan"))]
 pub use error::Error;
 pub use plan::{Direction, PlanDesc, Shape};
 pub use scalar::{Complex, Precision, Real, Scalar};
