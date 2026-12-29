@@ -22,7 +22,13 @@ plancherel = "1"
 num-complex = "0.4"
 ```
 
-For CUDA alone, replace the plancherel entry with `plancherel = { version = "1", default-features = false, features = ["cuda"] }`. Keep the default features for a build with both backends.
+For CUDA alone, replace the plancherel entry with `plancherel = { version = "1", default-features = false, features = ["cuda"] }`. For both backends use `plancherel = { version = "1", features = ["shared"] }` (the default alone enables Vulkan only).
+
+### Python
+
+Download the verified Linux x86_64 CPython 3.10+ wheel from [the Python 1.0.0 release](https://github.com/alejandro-soto-franco/plancherel/releases/tag/plancherel-python-1.0.0). The same release contains the legacy `gpufft` compatibility wheel. Install both wheel files together if existing code imports `gpufft`.
+
+The new PyPI publisher is pending setup; existing `gpufft` PyPI releases have not been replaced.
 
 ### System prerequisites
 
