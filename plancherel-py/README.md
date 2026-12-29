@@ -37,10 +37,10 @@ X = plancherel.fft.fft_1d_c2c_pow2(x, log_n=12, device=dev)
 
 ## Runtime requirements
 
-- NVIDIA path: an NVIDIA driver, the CUDA runtime and cuFFT.
-- Vulkan path: a Vulkan 1.x loader (`libvulkan.so.1`) and an installed ICD.
+- NVIDIA path: an NVIDIA driver, CUDA runtime 13 (`libcudart.so.13`) and cuFFT 12 (`libcufft.so.12`), available via the system dynamic loader.
+- Vulkan path: an installed Vulkan ICD and compatible hardware or software device. The portable Linux wheel includes its own open-source Vulkan loader, shared by ash and VkFFT.
 
-The package bundles neither library and loads both from the system at run time.
+CUDA libraries are resolved only on CUDA device construction; import and Vulkan execution do not require CUDA. A missing library or required symbol returns an explicit backend error. `available_backends()` lists compiled backends, not detected physical devices.
 
 ## Status
 

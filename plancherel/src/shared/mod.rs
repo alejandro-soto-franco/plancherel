@@ -23,6 +23,10 @@ pub enum SharedMemoryError {
     #[error("invalid shared buffer size")]
     InvalidSize,
 
+    /// The Vulkan device does not support the required external-memory FD extensions.
+    #[error("Vulkan external-memory FD capability unavailable")]
+    ExternalMemoryUnavailable,
+
     /// A Vulkan API call failed during shared-memory setup or teardown.
     #[error("shared-memory interop (Vulkan): {0}")]
     Vulkan(String),

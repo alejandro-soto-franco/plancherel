@@ -5,6 +5,10 @@
 //! management, plus the cuFFT plan creation, execution, and destruction
 //! entry points. Downstream crates should depend on `plancherel` instead.
 //!
+//! Vendor libraries are resolved lazily from the versioned ELF SONAMEs.
+//! The complete symbol table holds both library handles for the process lifetime.
+//! Missing symbols return failure codes; device construction reports the loader error.
+//!
 //! # Safety
 //!
 //! Every item in this crate is `unsafe` by construction. Lifetimes of the
@@ -41,8 +45,30 @@ mod sanity {
     use super::*;
 
     #[test]
-    fn cufft_linked_and_version_readable() {
-        let v = cufft_version();
-        assert!(v >= 10000, "cuFFT version suspiciously low: {v}");
+    fn complete_or_typed_unavailability() {
+        if std::env::var_os("PLANCHEREL_EXPECT_CUDA_UNAVAILABLE").is_some() {
+            let err =
+                runtime_ready().expect_err("incomplete or absent runtime must fail admission");
+            assert!(err.contains("libcudart.so.13") || err.contains("libcufft.so.12"));
+            let mut count = 0x12345678_i32;
+            let mut version = 0x12345678_i32;
+            // On failure, neither call may dispatch through a partial table.
+            // The relevant table can be complete even if the other is absent,
+            // so test each rejected table individually.
+            if err.contains("libcudart.so.13") {
+                let rc = unsafe { cudaGetDeviceCount(&mut count) };
+                assert_eq!(rc, cudaError_cudaErrorNotSupported);
+                assert_eq!(count, 0x12345678_i32);
+            }
+            if err.contains("libcufft.so.12") {
+                let rc = unsafe { cufftGetVersion(&mut version) };
+                assert_eq!(rc, cufftResult_t_CUFFT_NOT_SUPPORTED);
+                assert_eq!(version, 0x12345678_i32);
+            }
+        } else {
+            runtime_ready().expect("complete CUDA 13/cuFFT 12 runtime");
+            let v = cufft_version();
+            assert!(v >= 10000, "cuFFT version suspiciously low: {v}");
+        }
     }
 }

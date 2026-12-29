@@ -8,6 +8,10 @@
 
 #include "wrapper.h"
 
+PFN_vkGetInstanceProcAddr gpufft_vkfft_loader_address(void) {
+    return vkGetInstanceProcAddr;
+}
+
 int gpufft_vkfft_version(void) {
     return VkFFTGetVersion();
 }

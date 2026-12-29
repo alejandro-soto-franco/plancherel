@@ -55,6 +55,7 @@ pub struct CudaDevice {
 impl CudaDevice {
     /// Construct a new device from the given options.
     pub fn new(options: DeviceOptions) -> Result<Self, CudaError> {
+        sys::runtime_ready().map_err(CudaError::LibraryLoad)?;
         let mut count: i32 = 0;
         // SAFETY: `cudaGetDeviceCount` writes through the provided int pointer.
         unsafe {

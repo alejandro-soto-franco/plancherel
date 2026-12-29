@@ -31,7 +31,7 @@ The Vulkan backend needs:
 - Fedora: `sudo dnf install vulkan-headers vulkan-loader-devel glslang-devel spirv-tools-devel`
 - Debian and Ubuntu: the [LunarG Vulkan SDK](https://vulkan.lunarg.com/).
 
-The CUDA backend needs CUDA Toolkit 12.x or later on the build host, since bindgen reads `cufft.h` and `cuda_runtime.h`. The run host needs a matching NVIDIA driver. `CUDA_PATH` and `CUDA_HOME` override the default `/usr/local/cuda` lookup.
+The CUDA backend needs CUDA Runtime 13.x and cuFFT 12.x headers on the build host. The run host needs a matching NVIDIA driver and these versioned shared libraries (`libcudart.so.13`, `libcufft.so.12`). They are loaded only when a CUDA device is requested, so an absent CUDA runtime cannot prevent Vulkan use. `CUDA_PATH` and `CUDA_HOME` override the build-time header lookup.
 
 ## Usage
 

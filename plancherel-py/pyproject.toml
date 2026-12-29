@@ -8,7 +8,8 @@ dynamic = ["version"]
 description = "GPU FFT for Python on cuFFT (NVIDIA) and VkFFT (AMD, Intel, Apple, NVIDIA)."
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "Apache-2.0" }
+license = "Apache-2.0"
+license-files = ["LICENSE-APACHE", "NOTICE"]
 authors = [{ name = "Alejandro Soto Franco", email = "sotofranco.eng@gmail.com" }]
 keywords = ["gpu", "fft", "cuda", "cufft", "vulkan", "vkfft", "scientific-computing", "rust"]
 classifiers = [
@@ -16,7 +17,6 @@ classifiers = [
   "Environment :: GPU",
   "Environment :: GPU :: NVIDIA CUDA :: 13",
   "Intended Audience :: Science/Research",
-  "License :: OSI Approved :: Apache Software License",
   "Operating System :: POSIX :: Linux",
   "Programming Language :: Rust",
   "Programming Language :: Python :: 3.10",

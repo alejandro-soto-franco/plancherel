@@ -147,6 +147,10 @@ name = "gpufft-cuda-sys"
 version = "1.0.0"
 dependencies = [
  "bindgen",
+ "libloading",
+ "proc-macro2",
+ "quote",
+ "syn",
 ]
 
 [[package]]

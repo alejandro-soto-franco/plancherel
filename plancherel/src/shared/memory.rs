@@ -56,6 +56,9 @@ impl SharedMemory {
         if size_bytes == 0 || size_bytes > isize::MAX as u64 {
             return Err(SharedMemoryError::InvalidSize);
         }
+        if !vk_dev.supports_external_memory_fd() {
+            return Err(SharedMemoryError::ExternalMemoryUnavailable);
+        }
         // Bind CUDA to the correct device before any runtime-API call.
         cuda_dev
             .make_current()

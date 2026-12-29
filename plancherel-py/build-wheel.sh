@@ -2,12 +2,10 @@
 # Build the plancherel manylinux_2_28_x86_64 wheel inside the image produced by
 # Dockerfile.manylinux. Assumes /work is mounted to the repo root.
 #
-# The wheel links cuFFT (NVIDIA) and embeds the VkFFT shim. auditwheel repair
-# bundles our own shim + its portable C++ deps (SPIRV-Tools, glslang is static)
-# into plancherel.libs/, but EXCLUDES the runtime-provided vendor libraries so the
-# wheel stays small and uses the user's driver/SDK:
-#   - libvulkan.so.1  (Vulkan loader, from the user's ICD/driver)
-#   - libcufft / libcudart / libcuda (from the user's CUDA install + driver)
+# The native extension resolves CUDA vendor libraries lazily; auditwheel
+# bundles the linked VkFFT shim, Vulkan loader, and non-policy C++ dependencies.
+# No vendor-library exclusion is needed: import and Vulkan must work without
+# CUDA. Hardware drivers/ICDs are runtime capabilities, not wheel dependencies.
 
 set -euo pipefail
 
@@ -20,7 +18,7 @@ export CARGO_TARGET_DIR=/tmp/plancherel-target
 # Build an unrepaired wheel first (skip), then repair with explicit excludes.
 echo "Building wheel (maturin, auditwheel skip)..."
 "$MATURIN" build --release \
-    --compatibility manylinux_2_28 \
+    --compatibility linux \
     --auditwheel skip \
     --out /tmp/wheel-raw
 
@@ -36,14 +34,9 @@ GCC_TS_LIB="$(dirname "$(find /opt/rh -name 'libstdc++.so.6' 2>/dev/null | head 
 export LD_LIBRARY_PATH="$BUNDLE_DIR:$GCC_TS_LIB:/usr/local/cuda/lib64:/usr/lib64:${LD_LIBRARY_PATH:-}"
 echo "auditwheel search path: $LD_LIBRARY_PATH"
 
-echo "Repairing wheel (bundle VkFFT shim, exclude vendor libs)..."
+echo "Repairing wheel without exclusions..."
 auditwheel repair "$RAW" \
     --plat manylinux_2_28_x86_64 \
-    --exclude libvulkan.so.1 \
-    --exclude 'libcufft.so*' \
-    --exclude 'libcudart.so*' \
-    --exclude libcuda.so.1 \
-    --exclude 'libnvrtc.so*' \
     -w /work/dist
 
 # The container runs as root, so chown the output back to whoever owns /work
@@ -55,4 +48,4 @@ echo "Wheel(s) produced:"
 ls -la /work/dist/
 echo
 echo "auditwheel show:"
-auditwheel show /work/dist/plancherel-*manylinux_2_28*.whl || true
+auditwheel show /work/dist/plancherel-*manylinux_2_28*.whl

@@ -8,6 +8,10 @@ use thiserror::Error;
 /// Errors returned by the CUDA backend.
 #[derive(Debug, Error)]
 pub enum CudaError {
+    /// One or more required CUDA runtime or cuFFT symbols could not be loaded.
+    #[error("CUDA backend unavailable: {0}")]
+    LibraryLoad(String),
+
     /// The buffer size is zero or exceeds the host address range.
     #[error("{0}")]
     InvalidSize(&'static str),

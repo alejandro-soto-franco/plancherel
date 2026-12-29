@@ -76,6 +76,9 @@ impl SharedFftBuffer {
     ) -> Result<Self, SharedMemoryError> {
         let size_bytes = crate::plan::buffer_bytes::<Complex32>(len_complex)
             .map_err(|_| SharedMemoryError::InvalidSize)?;
+        if !vk_dev.supports_external_memory_fd() {
+            return Err(SharedMemoryError::ExternalMemoryUnavailable);
+        }
         // Bind CUDA to the correct device before any runtime-API call.
         cuda_dev
             .make_current()

@@ -31,6 +31,9 @@ extern "C" {
 /** Returns VkFFT's runtime version as a packed integer. */
 int gpufft_vkfft_version(void);
 
+/** The single Vulkan loader used by the VkFFT shim and Rust clients. */
+PFN_vkGetInstanceProcAddr gpufft_vkfft_loader_address(void);
+
 /**
  * Initialise a VkFFT application from a pre-built configuration.
  *

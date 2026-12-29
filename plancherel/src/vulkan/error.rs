@@ -17,6 +17,10 @@ pub enum VulkanError {
     #[error("failed to load Vulkan loader: {0}")]
     LoaderLoad(#[source] ash::LoadingError),
 
+    /// The linked Vulkan loader returned no entry-point address.
+    #[error("linked VkFFT Vulkan loader has no vkGetInstanceProcAddr")]
+    LoaderSymbolMissing,
+
     /// The requested validation layer is not available.
     #[error("validation layer not available: {0}")]
     ValidationUnavailable(String),

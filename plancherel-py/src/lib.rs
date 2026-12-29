@@ -114,6 +114,11 @@ impl PyVulkanDevice {
     fn backend(&self) -> &'static str {
         "vulkan"
     }
+
+    /// Human-readable name of the actual physical or software Vulkan device.
+    fn adapter_name(&self) -> String {
+        self.inner.adapter_name()
+    }
 }
 
 /// Resolve an explicit `device` (either backend's `Device`) or, failing that,

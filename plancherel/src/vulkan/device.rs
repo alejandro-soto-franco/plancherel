@@ -69,6 +69,8 @@ pub(crate) struct VulkanContext {
     pub(crate) max_compute_groups_x: u32,
     pub(crate) transfer_pool: vk::CommandPool,
     pub(crate) transfer_fence: vk::Fence,
+    #[cfg(all(feature = "cuda", target_os = "linux"))]
+    external_memory_fd_enabled: bool,
 }
 
 impl VulkanContext {
@@ -160,6 +162,38 @@ impl Drop for VulkanContext {
     }
 }
 
+// Own partially constructed handles until the final context takes over.
+// No command has been submitted while this guard is armed.
+struct PendingDevice {
+    instance: ash::Instance,
+    device: Option<ash::Device>,
+    pool: Option<vk::CommandPool>,
+    fence: Option<vk::Fence>,
+    armed: bool,
+}
+
+impl Drop for PendingDevice {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        // SAFETY: only successfully created handles are recorded here; the
+        // construction path has exclusive ownership and no submitted work.
+        unsafe {
+            if let Some(device) = &self.device {
+                if let Some(fence) = self.fence {
+                    device.destroy_fence(fence, None);
+                }
+                if let Some(pool) = self.pool {
+                    device.destroy_command_pool(pool, None);
+                }
+                device.destroy_device(None);
+            }
+            self.instance.destroy_instance(None);
+        }
+    }
+}
+
 /// A Vulkan compute device, bound to a single physical device and a single
 /// compute-capable queue.
 pub struct VulkanDevice {
@@ -169,9 +203,22 @@ pub struct VulkanDevice {
 impl VulkanDevice {
     /// Construct a new device from the given options.
     pub fn new(options: DeviceOptions) -> Result<Self, VulkanError> {
-        // SAFETY: `ash::Entry::load` loads the system Vulkan loader. No
-        // invariants beyond the platform providing libvulkan.
-        let entry = unsafe { ash::Entry::load().map_err(VulkanError::LoaderLoad)? };
+        // VkFFT and ash must share one loader instance. A repaired wheel
+        // may bundle a renamed Vulkan loader; independently dlopening the
+        // system libvulkan risks routing handles across distinct loaders.
+        // SAFETY: the C shim returns VKAPI_PTR vkGetInstanceProcAddr itself.
+        // bindgen and ash describe the same Vulkan ABI; on supported Linux
+        // targets extern "C" and extern "system" use the same calling ABI.
+        let raw = unsafe { gpufft_vulkan_sys::gpufft_vkfft_loader_address() }
+            .ok_or(VulkanError::LoaderSymbolMissing)?;
+        let get_instance_proc_addr: vk::PFN_vkGetInstanceProcAddr =
+            unsafe { std::mem::transmute(raw) };
+        // SAFETY: the linked shim and its loader live for the entire process.
+        let entry = unsafe {
+            ash::Entry::from_static_fn(ash::StaticFn {
+                get_instance_proc_addr,
+            })
+        };
 
         let app_name = CString::new("plancherel").unwrap();
         let engine_name = CString::new("plancherel").unwrap();
@@ -215,6 +262,14 @@ impl VulkanDevice {
                 .map_err(|e| VulkanError::vk("create_instance", e))?
         };
 
+        let mut pending = PendingDevice {
+            instance: instance.clone(),
+            device: None,
+            pool: None,
+            fence: None,
+            armed: true,
+        };
+
         // SAFETY: instance just created.
         let physical_devices = unsafe {
             instance
@@ -243,22 +298,35 @@ impl VulkanDevice {
             .queue_family_index(queue_family_index)
             .queue_priorities(&queue_priorities)];
 
-        // On Linux with the `cuda` feature compiled in, enable the device
-        // extensions required for OPAQUE_FD external-memory export. Without
-        // these, `ash::khr::external_memory_fd::Device::new` builds a
-        // function-pointer table whose `vkGetMemoryFdKHR` entry is null,
-        // and any later call panics non-recoverably from the load shim.
-        // The extensions are universally supported on NVIDIA + Mesa
-        // RADV/ANV; we treat their absence as a hard error here because the
-        // `shared::SharedFftBuffer` path is the only consumer of `cuda` +
-        // Linux + Vulkan and cannot function without them.
+        // External-memory FD is an optional interop capability, not a
+        // requirement for a plain Vulkan FFT or for a dual-backend wheel.
+        // Only advertise and use it when both required extension names are
+        // present, preserving the previous interop path on supporting GPUs.
         #[cfg(all(feature = "cuda", target_os = "linux"))]
         let ext_ext_mem = CString::new("VK_KHR_external_memory").unwrap();
         #[cfg(all(feature = "cuda", target_os = "linux"))]
         let ext_ext_mem_fd = CString::new("VK_KHR_external_memory_fd").unwrap();
         #[cfg(all(feature = "cuda", target_os = "linux"))]
-        let enabled_extensions: Vec<*const i8> =
-            vec![ext_ext_mem.as_ptr(), ext_ext_mem_fd.as_ptr()];
+        let external_memory_fd_enabled = {
+            // SAFETY: physical_device belongs to the live instance.
+            let available =
+                unsafe { instance.enumerate_device_extension_properties(physical_device) }
+                    .map_err(|e| VulkanError::vk("enumerate_device_extension_properties", e))?;
+            let has = |name: &CStr| {
+                available.iter().any(|p| {
+                    // SAFETY: Vulkan extension_name is a NUL-terminated fixed array.
+                    let candidate = unsafe { CStr::from_ptr(p.extension_name.as_ptr()) };
+                    candidate == name
+                })
+            };
+            has(ext_ext_mem.as_c_str()) && has(ext_ext_mem_fd.as_c_str())
+        };
+        #[cfg(all(feature = "cuda", target_os = "linux"))]
+        let enabled_extensions: Vec<*const i8> = if external_memory_fd_enabled {
+            vec![ext_ext_mem.as_ptr(), ext_ext_mem_fd.as_ptr()]
+        } else {
+            Vec::new()
+        };
         #[cfg(not(all(feature = "cuda", target_os = "linux")))]
         let enabled_extensions: Vec<*const i8> = Vec::new();
 
@@ -272,6 +340,8 @@ impl VulkanDevice {
                 .create_device(physical_device, &device_ci, None)
                 .map_err(|e| VulkanError::vk("create_device", e))?
         };
+
+        pending.device = Some(device.clone());
 
         // SAFETY: device just created; queue index is within queue_ci[0].
         let queue = unsafe { device.get_device_queue(queue_family_index, 0) };
@@ -293,11 +363,15 @@ impl VulkanDevice {
         };
 
         // SAFETY: device just created.
+        pending.pool = Some(transfer_pool);
+
         let transfer_fence = unsafe {
             device
                 .create_fence(&vk::FenceCreateInfo::default(), None)
                 .map_err(|e| VulkanError::vk("create_fence", e))?
         };
+
+        pending.fence = Some(transfer_fence);
 
         let ctx = Arc::new(VulkanContext {
             entry,
@@ -312,9 +386,18 @@ impl VulkanDevice {
             max_compute_groups_x: limits.max_compute_work_group_count[0],
             transfer_pool,
             transfer_fence,
+            #[cfg(all(feature = "cuda", target_os = "linux"))]
+            external_memory_fd_enabled,
         });
+        pending.armed = false;
 
         Ok(Self { ctx })
+    }
+
+    /// Whether Linux OPAQUE_FD export extensions were enabled.
+    #[cfg(all(feature = "cuda", target_os = "linux"))]
+    pub fn supports_external_memory_fd(&self) -> bool {
+        self.ctx.external_memory_fd_enabled
     }
 
     /// Raw Vulkan handles for cross-backend interop (e.g. importing this

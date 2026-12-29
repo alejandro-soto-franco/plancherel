@@ -1,8 +1,8 @@
 //! Build script for gpufft-cuda-sys.
 //!
 //! Locates the CUDA Toolkit, runs bindgen against `cufft.h` and the narrow
-//! slice of `cuda_runtime.h` that we use, and tells cargo to link against
-//! `libcudart` and `libcufft`.
+//! slice of `cuda_runtime.h` that we use, and generates typed lazy runtime
+//! dispatch for libcudart 13 and libcufft 12. No vendor DSO is linked.
 //!
 //! CUDA discovery order:
 //! 1. `CUDA_PATH` env var (if set and valid)
@@ -13,6 +13,7 @@
 //! A readable `include/cufft.h` under the chosen prefix is the validation
 //! criterion; anything else falls through to the next candidate.
 
+mod dispatch_codegen;
 use std::env;
 use std::path::{Path, PathBuf};
 
@@ -30,12 +31,10 @@ fn main() {
     });
 
     let include_dir = cuda_root.join("include");
-    let lib_dir = cuda_root.join("lib64");
-
-    println!("cargo:rustc-link-search=native={}", lib_dir.display());
-    println!("cargo:rustc-link-lib=dylib=cudart");
-    println!("cargo:rustc-link-lib=dylib=cufft");
-    println!("cargo:rustc-link-arg=-Wl,-rpath,{}", lib_dir.display());
+    // Only the SDK headers are build inputs. Runtime libraries are resolved
+    // lazily and as a complete typed symbol table, so a Vulkan-only system
+    // can import the wheel without the CUDA runtime or cuFFT installed.
+    println!("cargo:rerun-if-changed=dispatch_codegen.rs");
 
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
 
@@ -82,6 +81,7 @@ fn main() {
         .allowlist_function("cudaGetDeviceCount")
         .allowlist_function("cudaGetErrorString")
         .allowlist_var("cudaSuccess")
+        .allowlist_var("cudaErrorNotSupported")
         // External memory interop (for plancherel::shared Vulkan↔CUDA zero-copy)
         .allowlist_function("cudaImportExternalMemory")
         .allowlist_function("cudaExternalMemoryGetMappedBuffer")
@@ -96,8 +96,9 @@ fn main() {
         .expect("bindgen failed for cuFFT + CUDA Runtime");
 
     bindings
-        .write_to_file(out_dir.join("bindings.rs"))
-        .expect("failed to write bindings.rs");
+        .write_to_file(out_dir.join("raw-bindings.rs"))
+        .expect("failed to write raw bindings");
+    dispatch_codegen::generate(&bindings.to_string(), &out_dir.join("bindings.rs"));
 }
 
 fn find_cuda_root() -> Option<PathBuf> {
@@ -119,5 +120,5 @@ fn find_cuda_root() -> Option<PathBuf> {
 }
 
 fn is_cuda_root(p: &Path) -> bool {
-    p.join("include/cufft.h").is_file() && p.join("lib64").is_dir()
+    p.join("include/cufft.h").is_file() && p.join("include/cuda_runtime.h").is_file()
 }

@@ -8,6 +8,7 @@ version = "1.0.0"
 description = "Compatibility imports for Plancherel, formerly gpufft."
 requires-python = ">=3.10"
 license = "Apache-2.0"
+license-files = ["LICENSE-APACHE"]
 authors = [{ name = "Alejandro Soto Franco", email = "sotofranco.eng@gmail.com" }]
 dependencies = ["plancherel==1.0.0"]
 readme = "README.md"

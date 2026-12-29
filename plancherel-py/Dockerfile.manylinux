@@ -14,11 +14,11 @@
 # build script requires >= 1.3 via pkg-config). Pinning all five Khronos repos
 # to one `vulkan-sdk` tag keeps them mutually compatible.
 #
-# No GPU is needed at build time; none of libcuda/libcufft/libvulkan is bundled
-# into the wheel (the user's driver + CUDA + Vulkan ICD provide them at run
-# time; see build-wheel.sh excludes).
+# No GPU is needed at build time. CUDA's vendor runtime is loaded on demand.
+# The open-source Vulkan loader and VkFFT shim are bundled together; an ICD
+# and appropriate hardware/driver are required to execute a device workload.
 
-FROM quay.io/pypa/manylinux_2_28_x86_64:latest
+FROM quay.io/pypa/manylinux_2_28_x86_64@sha256:277f0f39fe27975b3e40beaab66f459089f574bd0429b84baa319052a9fada8a
 
 ENV RUSTUP_HOME=/root/.rustup CARGO_HOME=/root/.cargo
 ENV PATH="/root/.cargo/bin:${PATH}"
@@ -34,8 +34,8 @@ RUN printf '\nmax_parallel_downloads=10\nfastestmirror=False\nretries=10\n' >> /
 # CUDA Toolkit 13.x (cuFFT + cudart).
 RUN dnf -y install dnf-plugins-core && \
     dnf config-manager --add-repo \
-      https://developer.download.nvidia.com/compute/cuda/repos/rhel9/x86_64/cuda-rhel9.repo && \
-    dnf -y install cuda-toolkit-13-1 && \
+      https://developer.download.nvidia.com/compute/cuda/repos/rhel8/x86_64/cuda-rhel8.repo && \
+    dnf -y install cuda-cudart-devel-13-1 libcufft-devel-13-1 cuda-crt-13-1 && \
     dnf clean all
 
 ENV PATH="/usr/local/cuda/bin:${PATH}" \
@@ -49,63 +49,63 @@ RUN dnf -y install --enablerepo=powertools \
     dnf clean all
 ENV LIBCLANG_PATH=/usr/lib64
 
-# Recent CMake + Ninja from pip (EL8's cmake is too old for the SDK repos).
-RUN /opt/python/cp310-cp310/bin/pip install --no-cache-dir cmake ninja
+# The pinned manylinux image includes recent CMake; install pinned Ninja.
+RUN /opt/python/cp310-cp310/bin/pip install --no-cache-dir ninja==1.13.2
 ENV PATH="/opt/python/cp310-cp310/bin:${PATH}"
 
 # One SDK tag across all Khronos repos guarantees mutual compatibility.
-ARG VULKAN_SDK_TAG=vulkan-sdk-1.3.296.0
+# SDK series: vulkan-sdk-1.3.296.0, exact peeled source commits.
 WORKDIR /sdk
 
 # Vulkan-Headers
-RUN git clone --depth 1 -b "$VULKAN_SDK_TAG" https://github.com/KhronosGroup/Vulkan-Headers.git && \
+RUN git init Vulkan-Headers && git -C Vulkan-Headers fetch --depth 1 https://github.com/KhronosGroup/Vulkan-Headers.git 29f979ee5aa58b7b005f805ea8df7a855c39ff37 && git -C Vulkan-Headers checkout --detach FETCH_HEAD && \
     cmake -S Vulkan-Headers -B Vulkan-Headers/build -G Ninja \
-      -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_INSTALL_LIBDIR=lib64 && \
+      -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_INSTALL_LIBDIR=lib64 -DCMAKE_POSITION_INDEPENDENT_CODE=ON && \
     cmake --install Vulkan-Headers/build
 
 # Vulkan-Loader (libvulkan.so.1 + vulkan.pc with the >= 1.3 version).
 # WSI (X11/XCB/Wayland window-system) support is disabled: plancherel is a headless
 # Vulkan compute client with no surface, and enabling WSI pulls X11/Wayland dev
 # headers we neither have nor need. Core + compute symbols are unaffected.
-RUN git clone --depth 1 -b "$VULKAN_SDK_TAG" https://github.com/KhronosGroup/Vulkan-Loader.git && \
+RUN git init Vulkan-Loader && git -C Vulkan-Loader fetch --depth 1 https://github.com/KhronosGroup/Vulkan-Loader.git 7aeb5e4324957b6f60dac5c8cedb955df4fecbfb && git -C Vulkan-Loader checkout --detach FETCH_HEAD && \
     cmake -S Vulkan-Loader -B Vulkan-Loader/build -G Ninja -DCMAKE_BUILD_TYPE=Release \
-      -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_INSTALL_LIBDIR=lib64 \
+      -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_INSTALL_LIBDIR=lib64 -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
       -DVULKAN_HEADERS_INSTALL_DIR=/usr -DBUILD_TESTS=OFF \
       -DBUILD_WSI_XCB_SUPPORT=OFF -DBUILD_WSI_XLIB_SUPPORT=OFF \
       -DBUILD_WSI_WAYLAND_SUPPORT=OFF -DBUILD_WSI_DIRECTFB_SUPPORT=OFF && \
     cmake --build Vulkan-Loader/build && cmake --install Vulkan-Loader/build
 
 # SPIRV-Headers
-RUN git clone --depth 1 -b "$VULKAN_SDK_TAG" https://github.com/KhronosGroup/SPIRV-Headers.git && \
+RUN git init SPIRV-Headers && git -C SPIRV-Headers fetch --depth 1 https://github.com/KhronosGroup/SPIRV-Headers.git 2a9b6f951c7d6b04b6c21fe1bf3f475b68b84801 && git -C SPIRV-Headers checkout --detach FETCH_HEAD && \
     cmake -S SPIRV-Headers -B SPIRV-Headers/build -G Ninja \
-      -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_INSTALL_LIBDIR=lib64 && \
+      -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_INSTALL_LIBDIR=lib64 -DCMAKE_POSITION_INDEPENDENT_CODE=ON && \
     cmake --install SPIRV-Headers/build
 
 # SPIRV-Tools: static cores (libSPIRV-Tools.a, -opt.a, ...) + the C-API
 # libSPIRV-Tools-shared.so. The shim links the static core so its C++ symbols
 # (spvtools::utils::Timer, referenced by -opt) end up inside the bundle .so;
 # see the -lSPIRV-Tools addition in gpufft-vulkan-sys/build.rs.
-RUN git clone --depth 1 -b "$VULKAN_SDK_TAG" https://github.com/KhronosGroup/SPIRV-Tools.git && \
+RUN git init SPIRV-Tools && git -C SPIRV-Tools fetch --depth 1 https://github.com/KhronosGroup/SPIRV-Tools.git 6dcc7e350a0b9871a825414d42329e44b0eb8109 && git -C SPIRV-Tools checkout --detach FETCH_HEAD && \
     cmake -S SPIRV-Tools -B SPIRV-Tools/build -G Ninja -DCMAKE_BUILD_TYPE=Release \
-      -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_INSTALL_LIBDIR=lib64 \
+      -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_INSTALL_LIBDIR=lib64 -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
       -DSPIRV-Headers_SOURCE_DIR=/sdk/SPIRV-Headers \
       -DSPIRV_SKIP_TESTS=ON -DSPIRV_SKIP_EXECUTABLES=OFF -DSPIRV_WERROR=OFF && \
     cmake --build SPIRV-Tools/build && cmake --install SPIRV-Tools/build
 
 # glslang (static split libs + C interface; uses the installed SPIRV-Tools).
-RUN git clone --depth 1 -b "$VULKAN_SDK_TAG" https://github.com/KhronosGroup/glslang.git && \
+RUN git init glslang && git -C glslang fetch --depth 1 https://github.com/KhronosGroup/glslang.git 46ef757e048e760b46601e6e77ae0cb72c97bd2f && git -C glslang checkout --detach FETCH_HEAD && \
     cmake -S glslang -B glslang/build -G Ninja -DCMAKE_BUILD_TYPE=Release \
-      -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_INSTALL_LIBDIR=lib64 \
+      -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_INSTALL_LIBDIR=lib64 -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
       -DENABLE_OPT=ON -DALLOW_EXTERNAL_SPIRV_TOOLS=ON \
       -DBUILD_SHARED_LIBS=OFF -DENABLE_GLSLANG_BINARIES=ON -DGLSLANG_TESTS=OFF && \
     cmake --build glslang/build && cmake --install glslang/build
 
 # Rust stable (edition 2024 needs >= 1.85).
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
-      sh -s -- -y --default-toolchain stable --profile minimal
+      sh -s -- -y --default-toolchain 1.98.1 --profile minimal
 
 # maturin + patchelf for building + repairing the wheel.
-RUN /opt/python/cp310-cp310/bin/pip install --no-cache-dir maturin patchelf
+RUN /opt/python/cp310-cp310/bin/pip install --no-cache-dir maturin==1.17.3 patchelf==0.19.3.0
 ENV MATURIN=/opt/python/cp310-cp310/bin/maturin
 
 WORKDIR /work
