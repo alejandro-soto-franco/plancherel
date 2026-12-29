@@ -137,7 +137,7 @@ checksum = "0cc23270f6e1808e30a928bdc84dea0b9b4136a8bc82338574f23baf47bbd280"
 
 [[package]]
 name = "gpufft"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "plancherel",
 ]
@@ -321,7 +321,7 @@ checksum = "19f132c84eca552bf34cab8ec81f1c1dcc229b811638f9d283dceabe58c5569e"
 
 [[package]]
 name = "plancherel"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "approx",
  "ash",
@@ -335,7 +335,7 @@ dependencies = [
 
 [[package]]
 name = "plancherel-py"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "num-complex",
  "numpy",
