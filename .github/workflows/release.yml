@@ -23,7 +23,22 @@ on:
 permissions:
   contents: read
 jobs:
+  admit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Hold superseded wheel from production PyPI
+        env:
+          TARGET_INDEX: ${{ inputs.target_index }}
+        run: |
+          set -euo pipefail
+          if [ "$TARGET_INDEX" = pypi ]; then
+            echo "Python 1.0.0 is superseded by the native allocation-lifetime fix."
+            echo "Qualify and pin the corrected portable Python wheel and alias before production publication."
+            exit 1
+          fi
+          test "$TARGET_INDEX" = testpypi
   publish:
+    needs: admit
     if: github.repository == 'alejandro-soto-franco/plancherel' && github.ref == 'refs/heads/main' && inputs.release_tag == 'plancherel-python-1.0.0'
     runs-on: ubuntu-latest
     environment:
