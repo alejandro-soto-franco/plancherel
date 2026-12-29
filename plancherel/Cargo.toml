@@ -24,6 +24,8 @@ include = [
     "/NOTICE",
     "/src/**/*",
     "/shaders/**/*",
+    "/tests/**/*",
+    "/benches/**/*",
     "/build.rs",
     "/Cargo.toml",
     "/README.md",
