@@ -1,71 +1,80 @@
-# Manual release step for the coordinated Plancherel / gpufft migration.
-# Configure Trusted Publisher for each target distribution before dispatch.
+# Manual, exact-artifact step for the coordinated Plancherel/gpufft migration.
+# Each future release needs explicit source and artifact digest admission.
 name: release
 on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Immutable Git tag whose verified wheel assets to publish"
+        description: "Exact independently qualified Python release tag"
         required: true
+        default: plancherel-python-1.0.0
         type: string
       distribution:
-        description: "Publish primary first, then the compatibility distribution"
+        description: "Publish primary before the compatibility distribution"
         required: true
         type: choice
-        options:
-          - plancherel
-          - gpufft
+        options: [plancherel, gpufft]
       target_index:
-        description: "Index to publish to"
+        description: "Target package index"
         required: true
         default: testpypi
         type: choice
-        options:
-          - testpypi
-          - pypi
-
+        options: [testpypi, pypi]
 permissions:
   contents: read
-  id-token: write
-
 jobs:
   publish:
-    name: Publish ${{ inputs.distribution }} to ${{ inputs.target_index }}
+    if: github.repository == 'alejandro-soto-franco/plancherel' && github.ref == 'refs/heads/main' && inputs.release_tag == 'plancherel-python-1.0.0'
     runs-on: ubuntu-latest
     environment:
       name: ${{ inputs.target_index }}
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@v4
-      - name: Download exact distribution wheel
+        with:
+          ref: ab11ff3cb092c744a9b38b3790856a00b30bb00c
+          persist-credentials: false
+      - name: Admit only exact verified release wheel
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.release_tag }}
           DISTRIBUTION: ${{ inputs.distribution }}
+          TARGET_INDEX: ${{ inputs.target_index }}
         run: |
           set -euo pipefail
+          test "$(gh api repos/alejandro-soto-franco/plancherel/git/ref/tags/plancherel-python-1.0.0 --jq .object.sha)" = 'ab11ff3cb092c744a9b38b3790856a00b30bb00c'
           mkdir -p dist
           case "$DISTRIBUTION" in
-            plancherel) pattern='plancherel-*manylinux_2_28_x86_64.whl' ;;
-            gpufft) pattern='gpufft-*-py3-none-any.whl' ;;
+            plancherel)
+              filename='plancherel-1.0.0-cp310-abi3-manylinux_2_28_x86_64.whl'
+              sha='0ce27680a0c30a5d9e3a06e50293dd0c2d3b0710d935e5fbd00ea053bb24c806'
+              ;;
+            gpufft)
+              filename='gpufft-1.0.0-py3-none-any.whl'
+              sha='5c99b355e0d8f93475cd3114d966a5c0ed447e225a943d66a20432dd8d1d0d1f'
+              # Never publish a compatibility dependency before its primary.
+              case "$TARGET_INDEX" in
+                pypi) index='https://pypi.org' ;;
+                testpypi) index='https://test.pypi.org' ;;
+                *) exit 1 ;;
+              esac
+              curl --fail --silent --show-error "$index/pypi/plancherel/1.0.0/json" -o primary.json || { echo "Primary Plancherel wheel not yet present"; exit 1; }
+              python -c 'import json,sys; x=json.load(open("primary.json")); sys.exit(0 if any(a["filename"]=="plancherel-1.0.0-cp310-abi3-manylinux_2_28_x86_64.whl" and a["digests"]["sha256"]=="0ce27680a0c30a5d9e3a06e50293dd0c2d3b0710d935e5fbd00ea053bb24c806" and not a.get("yanked",False) for a in x["urls"]) else "Primary exact wheel absent or yanked")'
+              ;;
             *) exit 1 ;;
           esac
-          gh release download "$RELEASE_TAG" --repo "${{ github.repository }}" \
-            --pattern "$pattern" --dir dist
-          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then exit 1; fi
-          shopt -s nullglob
-          wheels=(dist/*.whl)
-          if [ "${#wheels[@]}" -ne 1 ]; then exit 1; fi
-          python scripts/check_release_wheel.py "${wheels[0]}" "$DISTRIBUTION" "${RELEASE_TAG#v}"
-
-      - name: Publish to TestPyPI
-        if: ${{ inputs.target_index == 'testpypi' }}
-        uses: pypa/gh-action-pypi-publish@release/v1
+          gh release download plancherel-python-1.0.0 --repo alejandro-soto-franco/plancherel --pattern "$filename" --dir dist
+          echo "$sha  dist/$filename" | sha256sum -c -
+          python scripts/check_release_wheel.py "dist/$filename" "$DISTRIBUTION" 1.0.0
+      - name: Publish exact wheel to TestPyPI
+        if: inputs.target_index == 'testpypi'
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086
         with:
           repository-url: https://test.pypi.org/legacy/
           packages-dir: dist/
-
-      - name: Publish to PyPI
-        if: ${{ inputs.target_index == 'pypi' }}
-        uses: pypa/gh-action-pypi-publish@release/v1
+      - name: Publish exact wheel to PyPI
+        if: inputs.target_index == 'pypi'
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086
         with:
           packages-dir: dist/
