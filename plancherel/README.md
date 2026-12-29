@@ -1,6 +1,6 @@
 # Plancherel
 
-Formerly GPufft.
+Formerly gpufft.
 
 GPU FFT for Rust on Vulkan through VkFFT and on CUDA through cuFFT.
 

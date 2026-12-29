@@ -1,6 +1,6 @@
 # Plancherel
 
-*Formerly GPufft.* The 1.0 transition preserves legacy package and import coordinates through separate compatibility facades.
+*Formerly gpufft.* The 1.0 transition preserves legacy package and import coordinates through separate compatibility facades.
 
 GPU FFT for Rust on Vulkan through VkFFT and on CUDA through cuFFT.
 

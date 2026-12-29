@@ -1,6 +1,6 @@
 # Plancherel 1.0 migration
 
-Plancherel is the new name of GPufft, not a fork or a second FFT implementation.
+Plancherel is the new name of gpufft, not a fork or a second FFT implementation.
 The first lockstep train will introduce the `plancherel` Rust crate and the
 `plancherel` Python distribution. The compatibility crates/distributions named
 `gpufft` 1.0 re-export the same types/functions. Existing 0.x tags, wheel
@@ -19,7 +19,7 @@ Python: install `plancherel` for new code; `gpufft==1.0.0` is a small pure
 Python compatibility distribution with exact dependency `plancherel==1.0.0`.
 The two distributions install disjoint top-level namespaces; device objects
 and FFT functions are the same objects in both APIs. Upgrading an existing
-GPufft installation removes the legacy native extension and installs the facade.
+gpufft installation removes the legacy native extension and installs the facade.
 No name squatting or empty packages are needed.
 
 ## Coordinated publication (not performed by this change)
@@ -35,7 +35,7 @@ No name squatting or empty packages are needed.
    names, verify crates.io credentials, and review release metadata. A GitHub
    rename does not automatically retarget PyPI's trusted publisher.
 5. Publish the FFI dependencies first, then the Plancherel Rust crate and Python
-   wheel, then the GPufft compatibility packages as one coordinated release.
+   wheel, then the gpufft compatibility packages as one coordinated release.
    Only then change public installation instructions to the new coordinates.
 6. Validate clean installs and upgrades from 0.1.4, both imports, dependency
    graphs and release artifacts. Publish one announcement after all gates pass.

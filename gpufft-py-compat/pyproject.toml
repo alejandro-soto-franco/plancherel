@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "gpufft"
 version = "1.0.0"
-description = "Compatibility imports for Plancherel, formerly GPufft."
+description = "Compatibility imports for Plancherel, formerly gpufft."
 requires-python = ">=3.10"
 license = "Apache-2.0"
 authors = [{ name = "Alejandro Soto Franco", email = "sotofranco.eng@gmail.com" }]

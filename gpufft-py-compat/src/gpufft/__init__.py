@@ -1,4 +1,4 @@
-"""Compatibility imports for Plancherel, formerly GPufft."""
+"""Compatibility imports for Plancherel, formerly gpufft."""
 from plancherel import available_backends, version
 from gpufft import cuda, fft, vulkan
 

@@ -1,4 +1,4 @@
-# Manual release step for the coordinated Plancherel / GPufft migration.
+# Manual release step for the coordinated Plancherel / gpufft migration.
 # Configure Trusted Publisher for each target distribution before dispatch.
 name: release
 on:
