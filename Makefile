@@ -1,8 +1,8 @@
-# gpufft developer + release targets.
+# plancherel developer + release targets.
 
 PWD := $(shell pwd)
 
-.PHONY: build test wheel-dev wheel-manylinux clean-wheel
+.PHONY: build test wheel-dev wheel-manylinux wheel-compat clean-wheel
 
 # Build the whole workspace (both backends).
 build:
@@ -16,7 +16,7 @@ test:
 # via the cargo target dir, so it needs LD_LIBRARY_PATH). Use for local testing,
 # not for distribution.
 wheel-dev:
-	cd gpufft-py && maturin build --release --auditwheel skip --out dist
+	cd plancherel-py && maturin build --release --auditwheel skip --out dist
 
 # Release wheel: portable manylinux_2_28 wheel built in Docker. Bundles the
 # VkFFT shim via auditwheel repair and excludes the runtime vendor libs. This
@@ -25,11 +25,15 @@ wheel-dev:
 # `:z` relabels the bind mount for SELinux (Fedora/RHEL); without it the
 # container is denied access to /work.
 wheel-manylinux:
-	docker build -f gpufft-py/Dockerfile.manylinux \
-	    -t gpufft-builder:latest gpufft-py
+	docker build -f plancherel-py/Dockerfile.manylinux \
+	    -t plancherel-builder:latest plancherel-py
 	docker run --rm -v $(PWD):/work:z -w /work \
-	    gpufft-builder:latest \
-	    /work/gpufft-py/build-wheel.sh
+	    plancherel-builder:latest \
+	    /work/plancherel-py/build-wheel.sh
+
+# Build the separately distributed legacy Python import facade.
+wheel-compat:
+	uv build --wheel --out-dir dist gpufft-py-compat
 
 clean-wheel:
-	rm -rf gpufft-py/dist /tmp/wheel-raw
+	rm -rf plancherel-py/dist /tmp/wheel-raw

@@ -139,14 +139,7 @@ checksum = "0cc23270f6e1808e30a928bdc84dea0b9b4136a8bc82338574f23baf47bbd280"
 name = "gpufft"
 version = "1.0.0"
 dependencies = [
- "approx",
- "ash",
- "bytemuck",
- "gpufft-cuda-sys",
- "gpufft-vulkan-sys",
- "num-complex",
- "rustfft",
- "thiserror",
+ "plancherel",
 ]
 
 [[package]]
@@ -154,16 +147,6 @@ name = "gpufft-cuda-sys"
 version = "1.0.0"
 dependencies = [
  "bindgen",
-]
-
-[[package]]
-name = "gpufft-py"
-version = "1.0.0"
-dependencies = [
- "gpufft",
- "num-complex",
- "numpy",
- "pyo3",
 ]
 
 [[package]]
@@ -331,6 +314,30 @@ name = "pkg-config"
 version = "0.3.33"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "19f132c84eca552bf34cab8ec81f1c1dcc229b811638f9d283dceabe58c5569e"
+
+[[package]]
+name = "plancherel"
+version = "1.0.0"
+dependencies = [
+ "approx",
+ "ash",
+ "bytemuck",
+ "gpufft-cuda-sys",
+ "gpufft-vulkan-sys",
+ "num-complex",
+ "rustfft",
+ "thiserror",
+]
+
+[[package]]
+name = "plancherel-py"
+version = "1.0.0"
+dependencies = [
+ "num-complex",
+ "numpy",
+ "plancherel",
+ "pyo3",
+]
 
 [[package]]
 name = "portable-atomic"

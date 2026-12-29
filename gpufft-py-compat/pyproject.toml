@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gpufft"
+version = "1.0.0"
+description = "Compatibility imports for Plancherel, formerly GPufft."
+requires-python = ">=3.10"
+license = "Apache-2.0"
+authors = [{ name = "Alejandro Soto Franco", email = "sotofranco.eng@gmail.com" }]
+dependencies = ["plancherel==1.0.0"]
+readme = "README.md"
+
+[project.urls]
+Repository = "https://github.com/alejandro-soto-franco/plancherel"
+
+[tool.setuptools.packages.find]
+where = ["src"]

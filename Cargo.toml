@@ -1,10 +1,11 @@
 [workspace]
 resolver = "2"
 members = [
-    "gpufft",
+    "plancherel",
+    "gpufft-compat",
     "gpufft-vulkan-sys",
     "gpufft-cuda-sys",
-    "gpufft-py",
+    "plancherel-py",
 ]
 
 [workspace.package]
@@ -13,9 +14,9 @@ edition = "2024"
 rust-version = "1.85"
 authors = ["Alejandro Soto Franco <sotofranco.eng@gmail.com>"]
 license = "Apache-2.0"
-repository = "https://github.com/alejandro-soto-franco/gpufft"
-homepage = "https://github.com/alejandro-soto-franco/gpufft"
-documentation = "https://docs.rs/gpufft"
+repository = "https://github.com/alejandro-soto-franco/plancherel"
+homepage = "https://github.com/alejandro-soto-franco/plancherel"
+documentation = "https://docs.rs/plancherel"
 
 [workspace.dependencies]
 gpufft-vulkan-sys = { version = "1.0.0", path = "gpufft-vulkan-sys" }

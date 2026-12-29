@@ -2,7 +2,7 @@
 
 Vulkan R2C and C2R plans pad and strip the innermost axis with
 `shaders/stride_copy.comp`, which indexes its two storage buffers in `u32`
-arithmetic. `gpufft/src/vulkan/stride_layout.rs` computes the shader's push
+arithmetic. `plancherel/src/vulkan/stride_layout.rs` computes the shader's push
 constants, the word counts of its bindings and its workgroup count, and accepts a
 dispatch only when both bindings fit the device's `maxStorageBufferRange` and the
 dispatch fits its `maxComputeWorkGroupCount[0]`. Charon and Aeneas translate that

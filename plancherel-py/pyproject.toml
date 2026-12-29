@@ -1,0 +1,45 @@
+[build-system]
+requires = ["maturin>=1.7,<2"]
+build-backend = "maturin"
+
+[project]
+name = "plancherel"
+dynamic = ["version"]
+description = "GPU FFT for Python on cuFFT (NVIDIA) and VkFFT (AMD, Intel, Apple, NVIDIA)."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "Apache-2.0" }
+authors = [{ name = "Alejandro Soto Franco", email = "sotofranco.eng@gmail.com" }]
+keywords = ["gpu", "fft", "cuda", "cufft", "vulkan", "vkfft", "scientific-computing", "rust"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: GPU",
+  "Environment :: GPU :: NVIDIA CUDA :: 13",
+  "Intended Audience :: Science/Research",
+  "License :: OSI Approved :: Apache Software License",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Rust",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Scientific/Engineering",
+  "Topic :: Scientific/Engineering :: Mathematics",
+]
+dependencies = ["numpy>=1.24"]
+
+[project.urls]
+Repository = "https://github.com/alejandro-soto-franco/plancherel"
+Issues = "https://github.com/alejandro-soto-franco/plancherel/issues"
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[tool.maturin]
+features = ["pyo3/extension-module"]
+module-name = "plancherel._native"
+python-source = "python"
+
+[tool.pyrefly]
+# The compiled extension module has no source for the checker; treat it as Any.
+replace-imports-with-any = ["plancherel._native"]

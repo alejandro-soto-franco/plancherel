@@ -82,7 +82,7 @@ fn main() {
         .allowlist_function("cudaGetDeviceCount")
         .allowlist_function("cudaGetErrorString")
         .allowlist_var("cudaSuccess")
-        // External memory interop (for gpufft::shared Vulkan↔CUDA zero-copy)
+        // External memory interop (for plancherel::shared Vulkan↔CUDA zero-copy)
         .allowlist_function("cudaImportExternalMemory")
         .allowlist_function("cudaExternalMemoryGetMappedBuffer")
         .allowlist_function("cudaDestroyExternalMemory")

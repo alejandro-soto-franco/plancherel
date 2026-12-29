@@ -1,9 +1,9 @@
 //! Raw FFI bindings to the CUDA Runtime + cuFFT.
 //!
-//! This crate is internal plumbing for the `gpufft` crate. It exposes the
+//! This crate is internal plumbing for the `plancherel` crate. It exposes the
 //! minimal subset of the CUDA Runtime needed for device memory and stream
 //! management, plus the cuFFT plan creation, execution, and destruction
-//! entry points. Downstream crates should depend on `gpufft` instead.
+//! entry points. Downstream crates should depend on `plancherel` instead.
 //!
 //! # Safety
 //!

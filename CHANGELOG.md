@@ -1,3 +1,9 @@
+# Plancherel transition (unreleased)
+
+- Rename the primary Rust and Python packages to Plancherel.
+- Preserve GPufft import paths through separate compatibility packages. Existing releases remain immutable.
+- Keep the low-level FFI package names and symbols stable.
+
 # Changelog
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Rust -> Charon -> Aeneas -> Lean for gpufft/src/vulkan/stride_layout.rs. Fails on a test
+# Rust -> Charon -> Aeneas -> Lean for plancherel/src/vulkan/stride_layout.rs. Fails on a test
 # failure, on drift between the Rust and the committed Lean translation, and on any axiom
 # beyond Lean's standard three. Tools: the Aeneas nightly-2026.09.24-557f7a1 release at
 # $AENEAS_HOME (default ~/local/aeneas), which bundles Charon at the commit Aeneas pins.
@@ -8,7 +8,7 @@ cd "$(dirname "$0")"
 A=${AENEAS_HOME:-$HOME/local/aeneas}
 
 echo "== Rust tests"
-(cd .. && cargo test --quiet -p gpufft --lib vulkan::stride_layout)
+(cd .. && cargo test --quiet -p plancherel --lib vulkan::stride_layout)
 
 echo "== Charon"
 (cd stride_core && "$A/charon" cargo --preset=aeneas --dest-file ../stride_core.llbc)

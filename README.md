@@ -1,9 +1,11 @@
-# gpufft
+# Plancherel
+
+*Formerly GPufft.* The 1.0 transition preserves legacy package and import coordinates through separate compatibility facades.
 
 GPU FFT for Rust on Vulkan through VkFFT and on CUDA through cuFFT.
 
-[![crates.io](https://img.shields.io/crates/v/gpufft.svg)](https://crates.io/crates/gpufft)
-[![docs.rs](https://img.shields.io/docsrs/gpufft)](https://docs.rs/gpufft)
+[![crates.io](https://img.shields.io/crates/v/plancherel.svg)](https://crates.io/crates/plancherel)
+[![docs.rs](https://img.shields.io/docsrs/plancherel)](https://docs.rs/plancherel)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE-APACHE)
 
 ## Transform support
@@ -16,11 +18,11 @@ Choose one backend configuration. Vulkan is the default.
 
 ```toml
 [dependencies]
-gpufft = "1"
+plancherel = "1"
 num-complex = "0.4"
 ```
 
-For CUDA alone, replace the gpufft entry with `gpufft = { version = "1", default-features = false, features = ["cuda"] }`. Keep the default features for a build with both backends.
+For CUDA alone, replace the plancherel entry with `plancherel = { version = "1", default-features = false, features = ["cuda"] }`. Keep the default features for a build with both backends.
 
 ### System prerequisites
 
@@ -42,7 +44,7 @@ Each device exposes three plan types:
 | `plan_c2r::<F>()` | complex-to-real, inverse only |
 
 ```rust
-use gpufft::{
+use plancherel::{
     vulkan::VulkanBackend, BufferOps, C2cPlanOps, Device, Direction, PlanDesc, Shape,
 };
 use num_complex::Complex32;
@@ -69,7 +71,7 @@ R2C and C2R use Hermitian-symmetric half-spectra on the last (contiguous) dimens
 Backend-generic code is written over `B: Backend`:
 
 ```rust
-use gpufft::{Backend, C2cPlanOps, Direction};
+use plancherel::{Backend, C2cPlanOps, Direction};
 
 fn forward_c2c<B: Backend>(
     plan: &mut B::C2cPlan<num_complex::Complex32>,
@@ -83,7 +85,7 @@ fn forward_c2c<B: Backend>(
 
 The table times a 3D R2C and C2R pair in f32, 10 iterations after 3 warmup, on an NVIDIA RTX 5060 Laptop GPU with Vulkan 1.4, VkFFT 1.3.4, CUDA 13.0 and driver 580.
 
-| Shape | cuFFT | VkFFT (gpufft) | ratio |
+| Shape | cuFFT | VkFFT (plancherel) | ratio |
 |---|---|---|---|
 | 32³ | 25 µs | 86 µs | 3.4× |
 | 64³ | 36 µs | 105 µs | 2.9× |
@@ -111,11 +113,11 @@ On Linux with both the `vulkan` and `cuda` features, the `shared` feature enable
 
 ```toml
 [dependencies]
-gpufft = { version = "1", features = ["shared"] }
+plancherel = { version = "1", features = ["shared"] }
 ```
 
 ```rust
-use gpufft::{
+use plancherel::{
     cuda::CudaBackend,
     shared::SharedFftBuffer,
     vulkan::VulkanBackend,
@@ -160,7 +162,8 @@ Constraints:
 
 | Crate | Purpose |
 |---|---|
-| `gpufft` | plans, buffers and device drivers |
+| `gpufft` | Legacy compatibility facade re-exporting Plancherel |
+| `plancherel` | plans, buffers and device drivers |
 | `gpufft-vulkan-sys` | FFI bindings to vendored VkFFT |
 | `gpufft-cuda-sys` | FFI bindings to cuFFT on the system CUDA Toolkit |
 

@@ -20,6 +20,7 @@ jobs:
         with:
           components: rustfmt
       - run: cargo fmt --all -- --check
+      - run: cargo test -p gpufft -p plancherel --no-default-features
 
   clippy-vulkan:
     name: clippy (vulkan)
@@ -37,7 +38,7 @@ jobs:
             https://packages.lunarg.com/vulkan/lunarg-vulkan-jammy.list
           sudo apt-get update
           sudo apt-get install -y vulkan-sdk
-      - run: cargo clippy -p gpufft -p gpufft-vulkan-sys --features vulkan --all-targets
+      - run: cargo clippy -p plancherel -p gpufft-vulkan-sys -p gpufft --features vulkan --all-targets
 
   build-vulkan:
     name: build (vulkan)
@@ -53,7 +54,7 @@ jobs:
             https://packages.lunarg.com/vulkan/lunarg-vulkan-jammy.list
           sudo apt-get update
           sudo apt-get install -y vulkan-sdk
-      - run: cargo build -p gpufft -p gpufft-vulkan-sys --features vulkan
+      - run: cargo build -p plancherel -p gpufft-vulkan-sys -p gpufft --features vulkan
 
   doc:
     name: docs
@@ -69,6 +70,6 @@ jobs:
             https://packages.lunarg.com/vulkan/lunarg-vulkan-jammy.list
           sudo apt-get update
           sudo apt-get install -y vulkan-sdk
-      - run: cargo doc -p gpufft -p gpufft-vulkan-sys --no-deps --features vulkan
+      - run: cargo doc -p plancherel -p gpufft-vulkan-sys -p gpufft --no-deps --features vulkan
         env:
           RUSTDOCFLAGS: "-D warnings"

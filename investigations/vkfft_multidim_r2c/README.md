@@ -83,8 +83,8 @@ The build needs the system packages of `gpufft-vulkan-sys`:
 
 The Makefile expects the vendored VkFFT under `../../gpufft-vulkan-sys/vendor/VkFFT`. Override with `make VKFFT_ROOT=...`.
 
-## Consequence for gpufft
+## Consequence for plancherel
 
-The R2C-only zero-copy pattern (mode C) works and could enter the Rust backend. The C2R half of the round trip fails in C++ as well, so a zero-copy C2R in this configuration waits for a diagnosis upstream. The `gpufft` Vulkan backend keeps its compute-shader padder for R2C (input padding) and C2R (output strip), with the correctness and performance of commit `b0727de`.
+The R2C-only zero-copy pattern (mode C) works and could enter the Rust backend. The C2R half of the round trip fails in C++ as well, so a zero-copy C2R in this configuration waits for a diagnosis upstream. The `plancherel` Vulkan backend keeps its compute-shader padder for R2C (input padding) and C2R (output strip), with the correctness and performance of commit `b0727de`.
 
 The reproduction can be filed as a VkFFT issue (DTolm/VkFFT) with `repro.cpp` inlined.

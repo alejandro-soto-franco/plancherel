@@ -1,10 +1,10 @@
 # gpufft-vulkan-sys
 
-Raw FFI bindings to [VkFFT](https://github.com/DTolm/VkFFT), vendored and built from source with the crate. [`gpufft`](https://crates.io/crates/gpufft) uses this crate internally and offers the typed API.
+Raw FFI bindings to [VkFFT](https://github.com/DTolm/VkFFT), vendored and built from source with the crate. [`plancherel`](https://crates.io/crates/plancherel) uses this crate internally and offers the typed API.
 
 [![crates.io](https://img.shields.io/crates/v/gpufft-vulkan-sys.svg)](https://crates.io/crates/gpufft-vulkan-sys)
 [![docs.rs](https://img.shields.io/docsrs/gpufft-vulkan-sys)](https://docs.rs/gpufft-vulkan-sys)
-[![License: Apache-2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://github.com/alejandro-soto-franco/gpufft/blob/main/LICENSE-APACHE)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://github.com/alejandro-soto-franco/plancherel/blob/main/LICENSE-APACHE)
 
 ## Contents
 
@@ -27,4 +27,4 @@ Every symbol is `unsafe`. The crate does not vendor the Vulkan SDK, so Vulkan he
 
 `gpufft-vulkan-sys` is Apache-2.0. The vendored VkFFT sources are MIT-licensed. `vendor/VkFFT/LICENSE` in the packaged crate and the `NOTICE` file in the repository have the text.
 
-Repository: <https://github.com/alejandro-soto-franco/gpufft>
+Repository: <https://github.com/alejandro-soto-franco/plancherel>

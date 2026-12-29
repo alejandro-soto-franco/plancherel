@@ -1,6 +1,6 @@
 # Build the VkFFT multi-dim R2C repro against the VkFFT submodule vendored
 # inside gpufft-vulkan-sys. Assumes Vulkan headers, glslang, and SPIRV-Tools
-# are installed system-wide (same prerequisites as gpufft itself).
+# are installed system-wide (same prerequisites as plancherel itself).
 #
 #   Fedora:  sudo dnf install vulkan-headers vulkan-loader-devel \
 #                             glslang-devel spirv-tools-devel
