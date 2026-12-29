@@ -32,17 +32,17 @@
 //! `VulkanC2cPlan::execute` / `execute_shared` may be called repeatedly
 //! against *different* [`crate::vulkan::buffer::VulkanBuffer`] (or
 //! `SharedFftBuffer`) instances with the same plan. The implementation
-//! handles this correctly by tracking the most recently bound `VkBuffer`
-//! raw handle on the plan and forcing VkFFT to re-bind its descriptor
+//! handles this by tracking a unique allocation token on the plan (raw
+//! Vulkan handles can be recycled after destruction) and forcing VkFFT to re-bind its descriptor
 //! whenever the user's buffer changes. The mechanism: VkFFT's
 //! `VkFFTCheckUpdateBufferSet` (vkFFT_UpdateBuffers.h:633) decides whether
 //! to rebuild the descriptor by comparing the `launchParams->buffer`
 //! pointer address against the stored `app->configuration.buffer` pointer
 //! address. It does **not** dereference and compare the underlying
 //! VkBuffer handles. Two heap-stable slots are kept on `C2cInner` and
-//! toggled on every observed buffer-handle change so the comparison
+//! toggled on every observed allocation change so the comparison
 //! always detects "different pointer" and rebuilds. Same-buffer repeats
-//! pay only one `u64` equality check and zero VkFFT-side work beyond the
+//! pay only an allocation-token pointer comparison and zero VkFFT-side work beyond the
 //! normal append.
 //!
 //! R2C / C2R plans are unaffected: they always submit VkFFT against the
@@ -50,7 +50,7 @@
 //! pointer comparison above never trips.
 
 use std::marker::PhantomData;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use ash::vk;
 use ash::vk::Handle;
@@ -68,6 +68,20 @@ use crate::scalar::{Complex, Precision, Real};
 // ============================================================
 // Shared plumbing
 // ============================================================
+
+// VkFFT's Vulkan initializer invokes glslang_initialize_process() and
+// glslang_finalize_process(), which manipulate compiler-global state. A queue
+// mutex is per VulkanContext and therefore cannot protect plan lifetimes across
+// independent devices. Serialize the safe wrapper's native init/delete calls
+// process-wide, without serializing FFT execution. Lock order is compiler,
+// then the particular queue; no execution path takes the compiler lock.
+static VKFFT_COMPILER_LIFECYCLE: Mutex<()> = Mutex::new(());
+
+fn lock_vkfft_compiler() -> MutexGuard<'static, ()> {
+    VKFFT_COMPILER_LIFECYCLE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 /// Stable storage for all Vulkan handles that VkFFT retains pointers into.
 #[derive(Clone, Copy, Debug)]
@@ -280,10 +294,10 @@ fn end_cmd(ctx: &VulkanContext, cmd: vk::CommandBuffer) -> Result<(), VulkanErro
 /// distinct [`crate::vulkan::buffer::VulkanBuffer`] (or
 /// `SharedFftBuffer`) instances. Each call to
 /// [`Self::execute`] (or `execute_shared`) inspects the caller's
-/// `VkBuffer` raw handle and, on change, transparently forces VkFFT to
+/// `VkBuffer` allocation identity and, on change, transparently forces VkFFT to
 /// rebuild its descriptor set so the new buffer is read and written
 /// in place of the previous one. Same-buffer repeats cost one
-/// `u64` equality check and no VkFFT-side rebuild work. See the
+/// allocation-token pointer comparison and no VkFFT-side rebuild work. See the
 /// module-level "Plan reuse across distinct buffers" section for the
 /// underlying mechanism (a two-slot heap-stable ping-pong inside the
 /// boxed `Inner`).
@@ -310,16 +324,15 @@ struct C2cInner {
     /// by *pointer address*, not by VkBuffer value (see vkFFT_UpdateBuffers.h
     /// `VkFFTCheckUpdateBufferSet`). Stable addresses inside the heap-allocated
     /// `Inner` let us toggle between two distinct addresses whenever the
-    /// user's VkBuffer handle changes; same-buffer repeats stay on the same
-    /// slot and skip the rebuild (which is correct: same handle = same
-    /// descriptor).
+    /// user's allocation identity changes; same-buffer repeats stay on the
+    /// same slot. Recycled raw VkBuffer values cannot identify allocations.
     exec_buf_slot_a: u64,
     exec_buf_slot_b: u64,
     exec_cmd_slot: u64,
-    /// Most recently bound VkBuffer raw handle, used to detect when a new
-    /// user buffer arrives and a descriptor rebuild must be forced. `0`
-    /// before the first call.
-    last_bound_buffer: u64,
+    /// Last known regular-buffer allocation. Retaining this host-only token
+    /// prevents its address from being recycled while the plan remembers it.
+    /// Shared interop always forces a rebind without caching a token.
+    last_bound_identity: Option<Arc<()>>,
     /// Tracks which slot was last fed to VkFFT (false → A, true → B). The
     /// next forced rebuild flips this and writes the new handle into the
     /// other slot.
@@ -377,7 +390,7 @@ impl<T: Complex> VulkanC2cPlan<T> {
             exec_buf_slot_a: 0,
             exec_buf_slot_b: 0,
             exec_cmd_slot: 0,
-            last_bound_buffer: 0,
+            last_bound_identity: None,
             use_slot_b: false,
         });
 
@@ -396,6 +409,7 @@ impl<T: Complex> VulkanC2cPlan<T> {
                 cfg.normalize = 1;
             }
             bind_cfg_handles(&mut cfg, h);
+            let _compiler = lock_vkfft_compiler();
             let _queue = inner.ctx.lock_queue();
             sys::gpufft_vkfft_init(std::ptr::from_mut(&mut inner.app), cfg)
         };
@@ -418,23 +432,34 @@ impl C2cInner {
     /// pointers into stable inner-struct storage that VkFFT can compare and
     /// dereference safely. See the module-level "Plan reuse across distinct
     /// buffers" docs for the rationale behind the ping-pong scheme.
-    fn prepare_launch_slots(&mut self, new_buffer: u64) -> (*mut u64, *mut u64) {
+    fn prepare_launch_slots(
+        &mut self,
+        new_buffer: u64,
+        identity: Option<&Arc<()>>,
+    ) -> (*mut u64, *mut u64) {
         // Always refresh the command-buffer slot; the command buffer handle
         // itself doesn't change across calls (it's plan-owned) but VkFFT
         // doesn't keep a pointer comparison on it, so this is purely
         // defensive.
         self.exec_cmd_slot = self.command_buffer.as_raw();
 
-        // Decide which slot to write into. If the buffer handle is the same
-        // as last time, reuse the previous slot so VkFFT's pointer compare
-        // says "same address" and skips the descriptor rebuild (correct: the
-        // descriptor already points at the right buffer). If the handle
-        // changed, flip to the other slot so VkFFT sees a *different*
-        // pointer address and forces the descriptor rebuild.
-        if new_buffer != self.last_bound_buffer {
-            self.use_slot_b = !self.use_slot_b;
-            self.last_bound_buffer = new_buffer;
+        // Opaque handles can be recycled after a buffer is freed. Comparing
+        // handles then permits a stale descriptor to alias a freed allocation.
+        // A retained Arc token identifies the lifetime of a regular buffer.
+        // Interop calls conservatively force rebinding every time.
+        let same_allocation = self
+            .last_bound_identity
+            .as_ref()
+            .zip(identity)
+            .is_some_and(|(old, new)| Arc::ptr_eq(old, new));
+        if !same_allocation {
+            // Choose the opposite of VkFFT's *actual* stored pointer. This
+            // remains correct after an append error that changed its state.
+            let slot_a = std::ptr::from_mut(&mut self.exec_buf_slot_a).cast();
+            self.use_slot_b = self.app.configuration.buffer == slot_a;
         }
+        // Only restore the token after the append and submitted work succeed.
+        self.last_bound_identity = None;
         if self.use_slot_b {
             self.exec_buf_slot_b = new_buffer;
             (
@@ -470,7 +495,9 @@ impl<T: Complex> C2cPlanOps<super::VulkanBackend, T> for VulkanC2cPlan<T> {
         begin_persistent_cmd(&self.inner.ctx, self.inner.command_buffer)?;
 
         let buffer_raw = buffer.buffer.as_raw();
-        let (buf_slot_ptr, cmd_slot_ptr) = self.inner.prepare_launch_slots(buffer_raw);
+        let (buf_slot_ptr, cmd_slot_ptr) = self
+            .inner
+            .prepare_launch_slots(buffer_raw, Some(&buffer.identity));
 
         // SAFETY: slot pointers target heap-stable fields on `self.inner`,
         // alive at least as long as `self`. VkFFT will dereference them and
@@ -492,7 +519,9 @@ impl<T: Complex> C2cPlanOps<super::VulkanBackend, T> for VulkanC2cPlan<T> {
             }
         }
 
-        submit_and_wait(&self.inner.ctx, self.inner.command_buffer, self.inner.fence)
+        submit_and_wait(&self.inner.ctx, self.inner.command_buffer, self.inner.fence)?;
+        self.inner.last_bound_identity = Some(buffer.identity.clone());
+        Ok(())
     }
 }
 
@@ -500,6 +529,7 @@ impl<T: Complex> Drop for VulkanC2cPlan<T> {
     fn drop(&mut self) {
         // SAFETY: app initialised, not yet destroyed.
         unsafe {
+            let _compiler = lock_vkfft_compiler();
             let _queue = self.inner.ctx.lock_queue();
             sys::gpufft_vkfft_delete(std::ptr::from_mut(&mut self.inner.app));
         }
@@ -537,7 +567,7 @@ impl VulkanC2cPlan<num_complex::Complex32> {
         begin_persistent_cmd(&self.inner.ctx, self.inner.command_buffer)?;
 
         let buffer_raw = buf.vk_buffer().as_raw();
-        let (buf_slot_ptr, cmd_slot_ptr) = self.inner.prepare_launch_slots(buffer_raw);
+        let (buf_slot_ptr, cmd_slot_ptr) = self.inner.prepare_launch_slots(buffer_raw, None);
 
         // SAFETY: slot pointers target heap-stable fields on `self.inner`,
         // alive at least as long as `self`. The SharedFftBuffer's VkBuffer
@@ -718,6 +748,7 @@ impl RealPlanInner {
             }
             cfg.performR2C = 1;
             bind_cfg_handles(&mut cfg, h);
+            let _compiler = lock_vkfft_compiler();
             let _queue = inner.ctx.lock_queue();
             sys::gpufft_vkfft_init(std::ptr::from_mut(&mut inner.app), cfg)
         };
@@ -867,6 +898,7 @@ impl<F: Real> Drop for VulkanR2cPlan<F> {
     fn drop(&mut self) {
         // SAFETY: app initialised, not yet destroyed.
         unsafe {
+            let _compiler = lock_vkfft_compiler();
             let _queue = self.inner.ctx.lock_queue();
             sys::gpufft_vkfft_delete(std::ptr::from_mut(&mut self.inner.app));
         }
@@ -963,6 +995,7 @@ impl<F: Real> Drop for VulkanC2rPlan<F> {
     fn drop(&mut self) {
         // SAFETY: app initialised, not yet destroyed.
         unsafe {
+            let _compiler = lock_vkfft_compiler();
             let _queue = self.inner.ctx.lock_queue();
             sys::gpufft_vkfft_delete(std::ptr::from_mut(&mut self.inner.app));
         }

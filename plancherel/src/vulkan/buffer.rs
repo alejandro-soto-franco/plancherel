@@ -20,6 +20,9 @@ pub struct VulkanBuffer<T: Scalar> {
     pub(crate) memory: vk::DeviceMemory,
     pub(crate) size_bytes: u64,
     pub(crate) len: usize,
+    // Unique host allocation token: Vulkan may recycle opaque handles after
+    // destruction. A plan retains the token, not the GPU allocation.
+    pub(crate) identity: Arc<()>,
     _marker: PhantomData<T>,
 }
 
@@ -38,6 +41,7 @@ impl<T: Scalar> VulkanBuffer<T> {
             memory,
             size_bytes,
             len,
+            identity: Arc::new(()),
             _marker: PhantomData,
         })
     }

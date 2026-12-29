@@ -1,3 +1,18 @@
+# 1.0.1
+
+- Serialize Vulkan VkFFT plan initialization and destruction across independent
+  contexts: VkFFT starts and finalizes process-global glslang state while the
+  existing queue mutex only protected one device.
+- Replace C2C raw-handle caching with allocation-lifetime identity. Vulkan
+  may recycle a handle after a buffer is destroyed; a new allocation must
+  rebind the descriptor even when the raw handle value is unchanged.
+  Regular same-allocation executions retain the fast path. Shared interop
+  conservatively rebinds on each call.
+- Add concurrent C2C/R2C/C2R planning and short-lived buffer execution
+  controls using independent Vulkan devices. Execution remains guarded per
+  queue, not globally serialized.
+- Preserve the sys crate 1.0.0 ABI and the gpufft compatibility facade.
+
 # Plancherel transition (unreleased)
 
 - Rename the primary Rust and Python packages to Plancherel.
