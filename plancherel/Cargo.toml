@@ -20,6 +20,8 @@ build = "build.rs"
 # "plancherel".
 links = "plancherel"
 include = [
+    "/LICENSE-APACHE",
+    "/NOTICE",
     "/src/**/*",
     "/shaders/**/*",
     "/build.rs",

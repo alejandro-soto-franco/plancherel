@@ -13,6 +13,8 @@ categories = ["external-ffi-bindings", "science"]
 readme = "README.md"
 links = "gpufft_vkfft"
 include = [
+    "/LICENSE-APACHE",
+    "/NOTICE",
     "/src/**/*",
     "/wrapper.h",
     "/vkfft_shim.c",

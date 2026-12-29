@@ -13,6 +13,8 @@ categories = ["external-ffi-bindings", "science"]
 readme = "README.md"
 links = "cufft"
 include = [
+    "/LICENSE-APACHE",
+    "/NOTICE",
     "/src/**/*",
     "/wrapper.h",
     "/build.rs",
