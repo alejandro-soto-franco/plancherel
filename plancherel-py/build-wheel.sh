@@ -17,7 +17,7 @@ export CARGO_TARGET_DIR=/tmp/plancherel-target
 
 # Build an unrepaired wheel first (skip), then repair with explicit excludes.
 echo "Building wheel (maturin, auditwheel skip)..."
-"$MATURIN" build --release \
+"$MATURIN" build --release --locked \
     --compatibility linux \
     --auditwheel skip \
     --out /tmp/wheel-raw

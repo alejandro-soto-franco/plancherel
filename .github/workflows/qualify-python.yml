@@ -1,0 +1,40 @@
+# Build-only, no publishing permissions. Promotion requires exact byte admission.
+name: Qualify portable Python wheels
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  wheel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Build pinned manylinux SDK
+        run: docker build --progress=plain -f plancherel-py/Dockerfile.manylinux -t plancherel-qualified-sdk plancherel-py
+      - name: Rebuild both wheels twice
+        shell: bash
+        run: |
+          set -euo pipefail
+          epoch="$(git log -1 --format=%ct)"
+          mkdir -p qualification/{A,B}
+          for pass in A B; do
+            mkdir -p dist
+            docker run --rm -e SOURCE_DATE_EPOCH="$epoch" -e CARGO_BUILD_JOBS=3 -v "$PWD:/work" -w /work plancherel-qualified-sdk /work/plancherel-py/build-wheel.sh
+            docker run --rm -e SOURCE_DATE_EPOCH="$epoch" -v "$PWD:/work" -w /work plancherel-qualified-sdk bash -c '/opt/python/cp310-cp310/bin/pip install --no-cache-dir setuptools==80.9.0 wheel==0.45.1 && /opt/python/cp310-cp310/bin/pip wheel --no-deps --no-build-isolation --wheel-dir /work/dist /work/gpufft-py-compat && chown -R "$(stat -c "%u:%g" /work)" /work/dist'
+            mv dist/*.whl "qualification/$pass/"
+            python3 scripts/check_release_wheel.py "qualification/$pass/plancherel-1.0.1-cp310-abi3-manylinux_2_28_x86_64.whl" plancherel 1.0.1
+            python3 scripts/check_release_wheel.py "qualification/$pass/gpufft-1.0.1-py3-none-any.whl" gpufft 1.0.1
+            (cd "qualification/$pass" && sha256sum *.whl > SHA256SUMS)
+          done
+          cmp qualification/A/SHA256SUMS qualification/B/SHA256SUMS
+          for f in qualification/A/*.whl; do cmp "$f" "qualification/B/$(basename "$f")"; done
+      - name: Upload build-only qualification artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: plancherel-python-1.0.1-candidates
+          path: qualification/
+          if-no-files-found: warn

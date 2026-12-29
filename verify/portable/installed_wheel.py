@@ -85,9 +85,9 @@ def run_vulkan(expect_software=False):
         else:raise AssertionError("invalid input accepted")
 
 
-def no_cuda():
-    assert importlib.metadata.version("gpufft")==importlib.metadata.version("plancherel")=="1.0.0"
-    assert plancherel.version()==gpufft.version()=="1.0.0"
+def no_cuda(expected_version="1.0.1"):
+    assert importlib.metadata.version("gpufft")==importlib.metadata.version("plancherel")==expected_version
+    assert plancherel.version()==gpufft.version()==expected_version
     assert plancherel.cuda.Device is gpufft.cuda.Device
     assert plancherel.vulkan.Device is gpufft.vulkan.Device
     assert plancherel.fft.fft_1d_c2c is gpufft.fft.fft_1d_c2c
@@ -103,8 +103,9 @@ def no_cuda():
 
 if __name__=="__main__":
     p=argparse.ArgumentParser()
+    p.add_argument("--expected-version",default="1.0.1")
     p.add_argument("--vulkan",action="store_true")
     p.add_argument("--expect-software",action="store_true")
     args=p.parse_args()
-    no_cuda()
+    no_cuda(args.expected_version)
     if args.vulkan:run_vulkan(args.expect_software)
