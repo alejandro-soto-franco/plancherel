@@ -212,6 +212,9 @@ impl VulkanDevice {
         let raw = unsafe { gpufft_vulkan_sys::gpufft_vkfft_loader_address() }
             .ok_or(VulkanError::LoaderSymbolMissing)?;
         let get_instance_proc_addr: vk::PFN_vkGetInstanceProcAddr =
+            // SAFETY: raw is the non-null vkGetInstanceProcAddr returned by
+            // the linked shim. The bindgen handle and ash handle representations
+            // match the Vulkan ABI, including the calling convention on Linux.
             unsafe { std::mem::transmute(raw) };
         // SAFETY: the linked shim and its loader live for the entire process.
         let entry = unsafe {
@@ -362,9 +365,9 @@ impl VulkanDevice {
                 .map_err(|e| VulkanError::vk("create_command_pool", e))?
         };
 
-        // SAFETY: device just created.
         pending.pool = Some(transfer_pool);
 
+        // SAFETY: device is live and the create info has no external pointers.
         let transfer_fence = unsafe {
             device
                 .create_fence(&vk::FenceCreateInfo::default(), None)
