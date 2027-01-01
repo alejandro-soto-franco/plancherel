@@ -2,7 +2,7 @@
 
 ![Rust · GPU FFT](https://img.shields.io/badge/Rust-GPU%20FFT-26675f?style=flat-square)
 
-Plancherel runs Fourier transforms through VkFFT on Vulkan and cuFFT on CUDA. Both backends support transforms in one, two and three dimensions. Projects that still use the former `gpufft` names can use the compatibility packages.
+Plancherel runs Fourier transforms through VkFFT on Vulkan and cuFFT on CUDA. Both backends support transforms in one, two, and three dimensions. Projects that still use the former `gpufft` names can use the compatibility packages.
 
 [Installation](#installation) · [Usage](#usage) · [Verification](#verification)
 
@@ -16,7 +16,7 @@ The [single-precision benchmark](#performance) times ten forward and inverse tra
 
 ## Transform support
 
-Vulkan and CUDA support in-place complex transforms and out-of-place real transforms in one, two and three dimensions. Use `f32` with `Complex32` or `f64` with `Complex64`. Plans and buffers must share a device. Only one-dimensional transforms support batching.
+Vulkan and CUDA support in-place complex transforms and out-of-place real transforms in one, two, and three dimensions. Use `f32` with `Complex32` or `f64` with `Complex64`. Plans and buffers must share a device. Only one-dimensional transforms support batching.
 
 ## Installation
 
@@ -32,7 +32,7 @@ For CUDA alone, replace the plancherel entry with `plancherel = { version = "1",
 
 ### Python
 
-Download the verified Linux x86_64 CPython 3.10+ wheel from [the Python 1.0.0 release](https://github.com/alejandro-soto-franco/plancherel/releases/tag/plancherel-python-1.0.0). The same release contains the legacy `gpufft` compatibility wheel. Install both wheel files together if existing code imports `gpufft`.
+Download the verified Linux x86_64 CPython 3.10+ wheel from [the Python 1.0.1 release](https://github.com/alejandro-soto-franco/plancherel/releases/tag/plancherel-python-1.0.1). The same release contains the legacy `gpufft` compatibility wheel. Install both wheel files together if existing code imports `gpufft`.
 
 The new PyPI publisher is pending setup; existing `gpufft` PyPI releases have not been replaced.
 
