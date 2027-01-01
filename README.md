@@ -1,8 +1,14 @@
 # Plancherel
 
-*Formerly gpufft.* The 1.0 transition preserves legacy package and import coordinates through separate compatibility facades.
+![Rust · GPU FFT](https://img.shields.io/badge/Rust-GPU%20FFT-26675f?style=flat-square)
 
-GPU FFT for Rust on Vulkan through VkFFT and on CUDA through cuFFT.
+Plancherel runs Fourier transforms through VkFFT on Vulkan and cuFFT on CUDA. Both backends support transforms in one, two and three dimensions. Projects that still use the former `gpufft` names can use the compatibility packages.
+
+[Installation](#installation) · [Usage](#usage) · [Verification](#verification)
+
+<img src="docs/readme/result.png" width="610" alt="For four cubic grids from 32 to 256 points per side, cuFFT times range from 25 to 2500 µs and VkFFT times from 86 to 5280 µs.">
+
+The [single-precision benchmark](#performance) times ten forward and inverse transform pairs after three warm-up iterations at each size. [Figure source](docs/readme/result.tex)
 
 [![crates.io](https://img.shields.io/crates/v/plancherel.svg)](https://crates.io/crates/plancherel)
 [![docs.rs](https://img.shields.io/docsrs/plancherel)](https://docs.rs/plancherel)
@@ -166,12 +172,10 @@ Constraints:
 
 ## Crates
 
-| Crate | Purpose |
-|---|---|
-| `gpufft` | Legacy compatibility facade re-exporting Plancherel |
-| `plancherel` | plans, buffers and device drivers |
-| `gpufft-vulkan-sys` | FFI bindings to vendored VkFFT |
-| `gpufft-cuda-sys` | FFI bindings to cuFFT on the system CUDA Toolkit |
+- `gpufft` · Legacy compatibility facade re-exporting Plancherel
+- `plancherel` · plans, buffers and device drivers
+- `gpufft-vulkan-sys` · FFI bindings to vendored VkFFT
+- `gpufft-cuda-sys` · FFI bindings to cuFFT on the system CUDA Toolkit
 
 ## Licence
 

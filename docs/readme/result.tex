@@ -1,0 +1,43 @@
+% Source: https://github.com/alejandro-soto-franco/plancherel/blob/cf55b397f9a429b8ae0177ef4cf02bc562f2a8d7/README.md#performance
+% From this folder, run:
+% pdflatex -halt-on-error result.tex
+% pdftocairo -png -singlefile -r 300 result.pdf result
+\documentclass[12pt,tikz,border=0pt]{standalone}
+\usepackage{amsmath,amssymb}
+\usepackage{xcolor}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\definecolor{ResearchBlue}{HTML}{2F5D9E}
+\definecolor{ResearchOrange}{HTML}{C0662B}
+\definecolor{ResearchGreen}{HTML}{3C8D5A}
+\definecolor{ResearchRed}{HTML}{A8322D}
+\definecolor{ResearchGrid}{HTML}{E5E7EA}
+\newcommand{\ResearchFigureFont}{\fontencoding{OT1}\fontfamily{cmr}\selectfont}
+
+\begin{document}
+\begin{tikzpicture}[x=1pt,y=1pt,every node/.style={font=\ResearchFigureFont\normalsize,text=black,inner sep=0pt},
+  bluecurve/.style={draw=ResearchBlue,line width=1.45pt},
+  redcurve/.style={draw=ResearchOrange,line width=1.45pt,dash pattern=on 5pt off 3pt},
+  mesh/.style={draw=ResearchGrid,line width=.6pt},axisline/.style={draw=black,line width=.65pt}]
+\fill[white] (0,0) rectangle (320,253);
+\node[font=\ResearchFigureFont\large\bfseries] at (160,236) {cuFFT took less time at all four sizes};
+\node at (160,217) {Real FFT and inverse $\cdot$ RTX 5060 Laptop};
+
+\draw[bluecurve] (76,195)--(100,195);
+\fill[ResearchBlue] (88,195) circle (3);
+\node[anchor=west] at (106,195) {cuFFT};
+\draw[redcurve] (177,195)--(201,195);
+\fill[ResearchOrange] (186,192) rectangle ++(6,6);
+\node[anchor=west] at (207,195) {VkFFT};
+\begin{semilogyaxis}[at={(61pt,47pt)},anchor=south west,width=241pt,height=127pt,scale only axis,
+axis lines*=left,xmin=.8,xmax=4.2,xtick={1,2,3,4},xticklabels={$32^3$,$64^3$,$128^3$,$256^3$},xlabel={Grid size},
+ymin=10,ymax=10000,ytick={10,100,1000,10000},yticklabels={$10$,$10^2$,$10^3$,$10^4$},
+ylabel={Time per pair in $\mu$s (log)},tick align=outside,axis line style={black},tick style={black},
+ymajorgrids,grid style={ResearchGrid},every axis plot/.append style={line width=1.45pt},
+tick label style={inner sep=3pt},label style={inner sep=2pt}]
+\addplot[ResearchBlue,mark=*,mark size=3pt] coordinates {(1,25)(2,36)(3,117)(4,2500)};
+\addplot[ResearchOrange,dashed,mark=square*,mark size=2.8pt,mark options={solid}] coordinates {(1,86)(2,105)(3,386)(4,5280)};
+\end{semilogyaxis}
+
+\end{tikzpicture}
+\end{document}
